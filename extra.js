@@ -97,6 +97,8 @@ function vMe(){
    <label class="sm mu">Speed</label><input type="range" id="rt" min="0.5" max="1.1" step="0.05" value="${S.rate}">
    <label class="sm mu">French voice</label><select id="vs"><option value="">Auto</option>${voices.map(v=>`<option ${v.name===S.voice?"selected":""}>${esc(v.name)}</option>`).join("")}</select>
    <button class="btn sec" data-act="test">Test voice</button>
+   <div class="grid2"><button class="btn sec" data-act="slowdemo">Hear slow</button><button class="btn sec" data-act="fastdemo">Hear fast</button></div>
+   <button class="btn sec" data-act="testspeed">Check that speed works</button>
    <button class="btn sec" data-act="testmic">Test microphone</button>
    <p class="mu sm" id="chk">${voiceCheck()}</p>
    <p class="mu sm">The voice is your phone's text-to-speech. It reads written text, so reductions like "chais pas" can sound slightly stiff. Best use: shadow it, then check real speakers on YouTube.</p></div>
