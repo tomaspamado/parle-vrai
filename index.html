@@ -103,7 +103,8 @@ ul.t li{margin:5px 0}
 </nav>
 <div id="runner" hidden></div>
 
-<script src="extra.js?v=1"></script>
+<script src="scenes.js?v=1"></script>
+<script src="extra.js?v=2"></script>
 <script>
 "use strict";
 /* ---------- DATA ---------- */
@@ -240,7 +241,7 @@ const SCENES=[
 const KEY="parle-vrai-v1";
 const DAY=864e5,MIN=6e4;
 const INT=[0,10*MIN,DAY,3*DAY,7*DAY,16*DAY,35*DAY];
-const fresh=()=>({cards:{},custom:[],days:{},rate:.9,voice:"",stats:{att:0,dec:0,decOk:0},goal:15,time:{},ev:[],extra:{}});
+const fresh=()=>({cards:{},custom:[],days:{},rate:.9,voice:"",stats:{att:0,dec:0,decOk:0},goal:15,wk:5,time:{},ev:[],extra:{}});
 let S=load();S.extra=S.extra||{};
 function load(){try{const j=JSON.parse(localStorage.getItem(KEY));if(j)return Object.assign(fresh(),j)}catch(e){}return fresh()}
 function ev(k,v){S.ev.push([Date.now(),k,v]);if(S.ev.length>2000)S.ev.splice(0,S.ev.length-2000)}
@@ -248,19 +249,36 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 function all(){return BASE.concat(S.custom)}
 function byId(id){return all().find(c=>c.id===id)}
 const dkey=(d=new Date())=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+Object.values(S.cards).forEach(c=>{if(c.b<4)delete c.own;else if(!c.own)c.own=dkey()});
 function mark(){const t=dkey();S.days[t]=(S.days[t]||0)+1;save()}
 function streak(){let n=0,d=new Date();if(!S.days[dkey(d)])d=new Date(Date.now()-DAY);while(S.days[dkey(d)]){n++;d=new Date(d.getTime()-DAY)}return n}
 function seen(id){return S.cards[id]}
 function dueCards(){const now=Date.now();return all().filter(c=>S.cards[c.id]&&S.cards[c.id].due<=now).sort((a,b)=>S.cards[a.id].due-S.cards[b.id].due)}
 function newCards(n){const done=new Set(Object.keys(S.cards));const pool=all().filter(c=>!done.has(c.id));pool.sort((a,b)=>{const ia=ORDER.indexOf(a.cat),ib=ORDER.indexOf(b.cat);return (ia<0?-1:ia)-(ib<0?-1:ib)||0});return pool.slice(0,n)}
 function intro(id){if(!S.cards[id]){S.cards[id]={b:0,due:Date.now(),n:0};save()}}
-function rate(id,q,soft){ // 0 missed,1 hard,2 good,3 easy. soft = extra practice: do not move boxes up early
-  intro(id);const c=S.cards[id];c.n++;ev("recall",q);
-  if(soft){if(q===0){c.b=Math.max(1,c.b-1);c.due=Math.min(c.due,Date.now()+10*MIN)}}
-  else{if(q===0)c.b=1;else if(q===1)c.b=Math.max(1,c.b);else if(q===2)c.b=Math.min(6,c.b+1);else c.b=Math.min(6,c.b+2);
-    c.due=Date.now()+INT[c.b];if(c.b>=3&&!c.own)c.own=dkey()}
+function schedule(c,q,now){ // box + due date after a recall (q 0 missed, 1 hard, 2 good, 3 easy)
+  const ob=c.b,late=Math.max(0,now-c.due);
+  if(q===0){c.lap=(c.lap||0)+1;c.b=Math.max(1,c.b-2);c.due=now+10*MIN;if(c.lap>=4)c.leech=true}
+  else if(q===1){c.b=Math.max(1,c.b);c.due=now+Math.max(INT[1],INT[c.b]*.6)}
+  else{c.b=Math.min(6,c.b+(q===3?2:1));let iv=INT[c.b];if(ob>=2&&INT[ob]>0)iv*=1+.5*Math.min(1,late/INT[ob]);if(c.leech)iv*=.5;c.due=now+Math.max(iv,INT[1])}
+  if(c.b>=4){if(!c.own)c.own=dkey();c.leech=false}else delete c.own}
+function rate(id,q,soft,lat){ // soft = extra practice: never moves a box up early
+  intro(id);const c=S.cards[id],now=Date.now();c.n++;c.last=now;ev("recall",q);
+  if(lat){ev("rt",lat);c.lat=Math.round(c.lat?.7*c.lat+.3*lat:lat)}
+  if(soft){if(q===0){c.b=Math.max(1,c.b-1);c.due=Math.min(c.due,now+10*MIN)}}else schedule(c,q,now);
   S.stats.att++;mark();save()}
-function learned(){return Object.values(S.cards).filter(c=>c.b>=3).length}
+function decodeSched(c,ok){const cd=S.cards[c.id],now=Date.now();
+  if(c.use==="k"&&cd.due<=now)schedule(cd,ok?2:0,now);
+  else if(!ok){cd.b=Math.max(1,cd.b-1);cd.due=Math.min(cd.due,now+10*MIN)}}
+function newPace(){const due=dueCards().length,E=S.ev.slice(-80).filter(e=>e[1]==="recall"),acc=E.length>=10?E.filter(e=>e[2]>=2).length/E.length:null;
+  if(due>15)return 0;if(due>10||(acc!=null&&acc<.7))return 2;if(acc!=null&&acc>.9&&due<=5)return 7;return 5}
+function sugQ(s){const L=(s.lat||0)/1000,sc=s.score||0;
+  if(s.heard){if(sc>=.85)return L<6?3:L<12?2:1;if(sc>=.7)return L<12?2:1;if(sc>=.4)return 1;return 0}
+  return L>12?1:null}
+function confusers(c){const A=new Set(norm(c.fr)),Ae=new Set(norm(c.en)),j=(a,b)=>{const n=b.filter(w=>a.has(w)).length;return n/(a.size+b.length-n||1)},seenEn=new Set([c.en]),out=[];
+  all().filter(x=>x.id!==c.id&&x.en!==c.en).map(x=>[j(A,norm(x.fr))*2+j(Ae,norm(x.en))+(x.cat===c.cat?.4:0)+(x.use===c.use?.2:0)+Math.random()*.5,x]).sort((a,b)=>b[0]-a[0]).forEach(p=>{if(out.length<2&&!seenEn.has(p[1].en)){seenEn.add(p[1].en);out.push(p[1].en)}});return out}
+function addNew(steps,c){steps.push({t:"shadow",id:c.id,reps:0});if(c.use!=="k")steps.push({t:"recall",id:c.id,fresh:true})}
+function learned(){return Object.values(S.cards).filter(c=>c.b>=4).length}
 
 /* ---------- SPEECH ---------- */
 let voices=[];
@@ -281,75 +299,11 @@ let clipKeys=new Set(),filesOn=false;
 async function initClips(){try{const d=await db();await new Promise(ok=>{const q=d.transaction("c").objectStore("c").getAllKeys();q.onsuccess=()=>{clipKeys=new Set(q.result);ok()};q.onerror=()=>ok()})}catch(e){}
   try{const r=await fetch("audio/c0.mp3",{method:"HEAD"});filesOn=r.ok}catch(e){}}
 function playKey(key,text,o){o=o||{};if(cur){try{cur.pause()}catch(e){}}
-  if(clipKeys.has(key)){getClip(key).then(bl=>{if(!bl){speak(text,o);return}const a=new Audio(URL.createObjectURL(bl));cur=a;a.playbackRate=o.rate&&o.rate<.8?.75:1;a.play().catch(()=>speak(text,o))});return}
-  if(filesOn){const a=new Audio("audio/"+key+".mp3");cur=a;a.playbackRate=o.rate&&o.rate<.8?.75:1;a.onerror=()=>speak(text,o);a.play().catch(()=>speak(text,o));return}
+  if(clipKeys.has(key)){getClip(key).then(bl=>{if(!bl){speak(text,o);return}const a=new Audio(URL.createObjectURL(bl));cur=a;a.playbackRate=o.rate&&o.rate<.8?.75:o.rate>1.2?1.25:1;a.play().catch(()=>speak(text,o))});return}
+  if(filesOn){const a=new Audio("audio/"+key+".mp3");cur=a;a.playbackRate=o.rate&&o.rate<.8?.75:o.rate>1.2?1.25:1;a.onerror=()=>speak(text,o);a.play().catch(()=>speak(text,o));return}
   speak(text,o)}
 const playCard=(c,o)=>playKey(c.id,c.tts||c.fr,o);
 
-/* ---------- ACCEPTED ANSWERS FOR SCENES ---------- */
-const T=(t,...x)=>x.map(z=>[t,z]);
-const V={
-"s1-1":{k:[["va","bien","tranquille","ok"],["fatigue","creve","claque","mort","epuise","naze","cuit"]],a:[
- ...T(3,"Ça va, j'suis un peu fatigué.","Ça va, juste un peu crevé.","Ouais ça va, un peu crevé.","Ça va, mais chuis crevé.","Ça va ça va, un peu claqué.","Ouais, tranquille. Juste un peu fatigué.","Ça va, j'suis un peu mort.","Ça va, un peu naze.","Ouais, ça va. Un peu fatigué, c'est tout.","Ça va, j'suis un peu cuit."),
- ...T(2,"Oui, ça va, je suis un peu fatigué.","Ça va bien, merci. Je suis un peu fatigué.","Ça va, mais je suis un peu épuisé."),
- ...T(1,"Je vais bien, je suis un peu fatigué.","Je vais bien, mais je suis un peu fatigué.")]},
-"s1-3":{k:[["rien","grand","chose","glande","chille","traine"],["reste","chez","maison"]],a:[
- ...T(3,"Rien de spécial, j'suis resté chez moi.","Pas grand-chose, j'suis resté chez moi.","Rien, j'suis resté à la maison.","Pas grand-chose, j'ai glandé chez moi.","J'ai pas fait grand-chose, j'suis resté chez moi.","Rien du tout, j'suis resté chez moi.","J'ai rien fait, en vrai. Chez moi.","Rien de ouf, j'suis resté chez moi.","J'ai traîné chez moi.","Bah, j'ai pas fait grand-chose, j'suis resté chez moi."),
- ...T(2,"J'ai rien fait, je suis resté à la maison.","J'ai chillé chez moi, rien de spécial.","Pas grand-chose, je suis resté chez moi."),
- ...T(1,"Je n'ai rien fait, je suis resté chez moi.","Je n'ai rien fait de spécial, je suis resté à la maison.")]},
-"s1-5":{k:[["peux","peut","pas","non","complique"],["truc","chose","prevu","quelque","rdv"],["demain"]],a:[
- ...T(3,"Ce soir j'peux pas, j'ai un truc. Demain, par contre, ouais !","J'peux pas ce soir, j'ai un truc de prévu. Demain, ok !","Ah, j'peux pas, j'ai un truc. Mais demain, grave !","Ce soir, c'est compliqué, j'ai un truc. Demain, ouais !","Pas ce soir, j'ai un truc. Demain, carrément !","J'peux pas, j'ai déjà un truc. Mais demain, ça marche !","J'peux pas ce soir, j'ai un truc. Mais demain, avec plaisir.","Non, j'peux pas, j'ai un truc. Demain, j'suis là !"),
- ...T(2,"Ce soir je peux pas, j'ai quelque chose de prévu. Demain, oui !","Désolé, j'ai un truc ce soir. Mais demain, oui."),
- ...T(1,"Non, ce soir je ne peux pas, j'ai quelque chose. Mais demain oui.","Ce soir je ne peux pas, j'ai un engagement. Demain, avec plaisir.")]},
-"s2-1":{k:[["sais","idee","aucune","importe","fiche"],["envie","veux","dis","manger","idee","toi"]],a:[
- ...T(3,"Chais pas, et toi, t'as envie de quoi ?","J'sais pas, t'as envie de quoi, toi ?","Aucune idée, t'as envie de quoi ?","J'sais pas, t'en dis quoi ?","Chais pas, toi, tu veux manger quoi ?","Moi, j'm'en fiche, t'as envie de quoi ?","Peu importe, moi j'suis ok pour tout. Toi, tu veux quoi ?"),
- ...T(2,"J'sais pas, t'as une idée ?","Chais pas, j'ai pas d'idée, et toi ?","J'sais pas, qu'est-ce que t'as envie de manger ?"),
- ...T(1,"Je ne sais pas, tu as envie de quoi ?","Je ne sais pas, qu'est-ce que tu veux manger ?")]},
-"s2-3":{k:[["ouais","oui","ok","accord","carrement","grave","marche","va","bon","partant","chaud","idee","yes","parfait","pourquoi"]],a:[
- ...T(3,"Ouais, carrément !","Ouais, ça marche !","Ouais, ça me va.","Ah ouais, bonne idée !","Ça marche pour moi.","Grave, j'suis chaud !","Ouais, j'suis partant.","Yes, parfait !","Ouais, pourquoi pas ?","Ouais, ok, ça me va.","Ouais, c'est bon pour moi.","Ouais, trop bien !","Carrément, une pizza, c'est bien."),
- ...T(2,"Oui, c'est une bonne idée.","Oui, pourquoi pas.","D'accord, ça me va."),
- ...T(1,"Oui, d'accord, ça me convient.","Oui, c'est parfait pour moi.")]},
-"s2-5":{k:[["inquiete","souci","panique","tranquille","bon","ok","allez","ouais","probleme","raison"],["va","vas","allons","partons","y","go"]],a:[
- ...T(3,"T'inquiète, on y va, on y va !","Ouais, ouais, on y va !","C'est bon, on y va !","Pas de souci, on y va !","Ok, ok, on y va !","Tranquille, on y va !","Allez, on y va !","Ouais t'as raison, on y va !","T'inquiète pas, on y va !","Pas de panique, on y va !"),
- ...T(2,"T'inquiète, allons-y !","Pas de problème, allons-y."),
- ...T(1,"Ne t'inquiète pas, on y va.","Ne t'inquiète pas, allons-y.")]},
-"s3-1":{k:[["arrive","route","la","presque","suis"],["dix","10"],["minutes","min","minute"]],a:[
- ...T(3,"J'arrive ! Dans dix minutes, genre.","J'arrive, j'suis là dans dix minutes !","J'arrive, j'arrive ! Dix minutes max !","J'arrive, encore dix minutes !","J'suis en route, j'arrive dans dix minutes.","J'suis là dans dix minutes !","Dix minutes et j'suis là !","J'arrive ! Allez, dix minutes.","J'suis presque là, dix minutes !","J'arrive, j'arrive, dix petites minutes."),
- ...T(2,"J'arrive dans environ dix minutes.","Je suis en route, j'arrive dans dix minutes.","J'arrive dans une dizaine de minutes."),
- ...T(1,"Je vais arriver dans dix minutes.","J'arriverai dans dix minutes.")]},
-"s3-3":{k:[["desole","pardon","sorry","excuse","dsl"],["metro"],["relou","galere","enfer","retard","bloque","probleme","lent","penible","chiant","ouf","panne"]],a:[
- ...T(3,"Désolé, le métro, c'était un enfer.","Sorry, le métro, c'était l'enfer !","Désolé, y avait un problème dans le métro.","Pardon, le métro, c'était galère.","Désolé, le métro était bloqué.","Désolé, le métro, c'était la galère.","Je sais, désolé, le métro, c'était relou.","Désolé, le métro a mis un temps de ouf.","Désolé, le métro, c'était chiant."),
- ...T(2,"Excuse-moi, le métro était très lent.","Désolé, le métro était vraiment pénible.","Pardon, il y avait des problèmes dans le métro.","Dsl, le métro, c'était ouf."),
- ...T(1,"Je suis désolé, le métro était en retard.","Excusez-moi, le métro avait du retard.")]},
-"s3-5":{k:[["inquiete","panique","souci","ouais","oui"],["cours","depeche","accelere","courant","vite","arrive"]],a:[
- ...T(3,"T'inquiète, j'me dépêche !","J'cours, j'cours !","Ouais, j'me dépêche !","J'accélère, t'inquiète !","T'inquiète, j'arrive en courant !","Ouais, ouais, j'cours !","Je cours, t'inquiète.","J'me dépêche, j'me dépêche !"),
- ...T(2,"J'suis en train de courir !","Pas de panique, j'arrive !","Je me dépêche, t'inquiète pas.","Oui, oui, je cours !"),
- ...T(1,"Ne t'inquiète pas, je me dépêche.","Ne t'inquiète pas, je cours.")]},
-"s4-1":{k:[["nan","non","quoi","serieux","vraiment","bon","ouais","attends","blague","hein"],["ouf","dingue","incroyable","fou","vrai","pourquoi","croire","alors"]],a:[
- ...T(3,"Quoi ?! Sérieux ?","Nan, mais sérieux ?!","Ah bon ? C'est ouf !","Hein ? Pour de vrai ?","Nan, c'est une blague ?","Sérieux ? J'y crois pas !","C'est pas vrai !","Nan, c'est ouf, ça !","Attends, quoi ?","Non mais attends, sérieux ?","Sérieux ?! C'est dingue !"),
- ...T(2,"Ah bon ? Vraiment ?","Vraiment ? C'est incroyable !","C'est vrai ? C'est dingue.","Non, vraiment ? C'est fou !","Quoi ? Mais pourquoi ?","Ah bah ça alors !","Wesh, sérieux ?"),
- ...T(1,"Vraiment ? Je n'arrive pas à y croire.","Ah bon ? C'est surprenant.")]},
-"s4-3":{k:[["avoue","clair","grave","comprends","ouais","oui","trop","normal"],["relou","chiant","craint","enervant","agacant","pauvre","cool","ouf","embetant","triste","nul","dur","difficile"]],a:[
- ...T(3,"Ouais, j'comprends, c'est relou.","Ah ouais, j'avoue, c'est chiant.","Ouais, c'est normal, c'est trop relou.","C'est clair, c'est relou.","Grave, c'est relou.","Ouais, j'la comprends.","Trop, c'est relou ça.","Ouais, j'avoue, ça craint.","Ah, la pauvre !","Ouais, c'est pas cool."),
- ...T(2,"Oui, je comprends, c'est agaçant.","Oui, c'est vraiment énervant.","Ouais, c'est embêtant."),
- ...T(1,"Oui, je comprends, c'est ennuyeux.","Oui, je la comprends, c'est désagréable.")]},
-"s4-5":{k:[["fais","prevu","programme","plans","sortir","chaud","dispo","libre"],["soir"]],a:[
- ...T(3,"Bref, tu fais quoi ce soir ?","Sinon, tu fais quoi ce soir ?","Du coup, tu fais quoi ce soir ?","Et sinon, t'as prévu quoi ce soir ?","Bon, t'as quelque chose de prévu ce soir ?","Sinon, t'as un truc de prévu ce soir ?","Ouais. Et ce soir, tu fais quoi ?","Tu fais quoi ce soir, toi ?","T'as prévu quoi ce soir ?"),
- ...T(2,"Qu'est-ce que tu fais ce soir ?","Et ce soir, t'es chaud pour sortir ?"),
- ...T(1,"Que fais-tu ce soir ?","Qu'as-tu prévu ce soir ?")]},
-"s5-1":{k:[["ouais","oui"],["samedi"],["stresse","stress","peur","trac","nerveux","pression","angoisse","anxieux"]],a:[
- ...T(3,"Ouais, samedi. J'stresse un peu.","Ouais, samedi, et j'ai un peu le stress.","Ouais, samedi. J'suis un peu stressé.","Ouais, samedi. J'ai un peu la pression.","Ouais, samedi. Ça stresse un peu, j'avoue.","Ouais, samedi, j'ai un peu peur.","Ouais, samedi. Un peu le trac, quand même.","Ouais, samedi, mais j'stresse un peu."),
- ...T(2,"Oui, samedi. J'suis un peu stressé.","Ouais, samedi, j'suis un peu nerveux.","Oui, samedi. Je suis un peu stressé.","Oui, j'ai match samedi, je stresse un peu."),
- ...T(1,"Oui, j'ai un match samedi, je suis un peu nerveux.","Oui, samedi. Je suis un peu anxieux.")]},
-"s5-3":{k:[["merci","cimer","mrc","sympa","plaisir"],["viens","venir","voir","regarder","encourager","match","stade"]],a:[
- ...T(3,"Merci ! Tu viens nous voir ?","Merci ! Tu viens regarder ?","Cimer, tu viens nous voir jouer ?","Ça fait plaisir ! Tu viens nous voir ?","Cimer ! Tu viens au match ?","Merci, t'es sympa ! Tu viens nous voir ?","Merci ! Tu viens nous encourager ?","Merci ! T'as prévu de venir nous voir ?","Merci frérot ! Tu viens voir le match ?","Merci ! Tu viens au stade ?","Ça m'aide, merci ! Tu viens nous voir ?","Cimer ! Tu veux pas venir nous voir ?"),
- ...T(2,"Merci beaucoup ! Est-ce que tu viens nous voir ?","Merci ! Tu vas venir nous voir ?"),
- ...T(1,"Merci. Viens-tu nous voir ?","Je te remercie. Viendras-tu nous voir ?")]},
-"s5-5":{k:[["bien","super","genial","top","cool","nickel","parfait","yes","trop","formidable","merci"],["plus","samedi","bientot","revoir","vite","prochaine","demain","tard"]],a:[
- ...T(3,"Super ! À plus !","Génial ! À samedi !","Top ! À samedi alors !","Cool ! À plus tard !","Trop bien ! À samedi !","Nickel ! À plus !","Merci ! À samedi !","Super, à samedi !","Yes ! À plus !","Trop cool, à plus !","Parfait, à samedi !","Ça va être trop bien ! À plus !","Top, à bientôt !"),
- ...T(2,"C'est génial ! À bientôt.","Super ! À très vite.","C'est super, à samedi."),
- ...T(1,"C'est formidable ! Au revoir.","Très bien. À bientôt.")]}
-};
 const FILL=new Set(["euh","heu","ben","bah","hein","ah","oh","ouh","oula","ola","waouh","wow","hey","he","eh","ha","hm","hmm","mmh","bon","alors","quoi","genre","bref","voila","enfin","coup","putain","purée","puree","mince","tiens","style","mdr","ptdr","lol","wallah","walla","dis","ok?"]);
 /* people you talk to (friend, app) are not part of the answer */
 const VOC=/\b((mon|ma|ton|ta|mes|les)\s+)?(pote|poto|potes|frere|freres|frerot|reuf|gars|mec|gros|bro|bruh|man|dude|chef|khey|frr|sah|wesh|wsh|meuf|belle|bg|bebe|vieux|claude|appli|application|app|coach|prof|professeur|ami|amie|copain|copine|bb|mon\s+reuf)\b/g;
@@ -414,10 +368,10 @@ function render(){chips();document.querySelectorAll(".tab").forEach(t=>t.setAttr
   ({today:vToday,lib:vLib,scenes:vScenes,stats:vStats,me:vMe})[tab]()}
 function todayScene(){return SCENES[Math.floor(Date.now()/DAY)%SCENES.length]}
 function vToday(){
-  const due=dueCards().length,fresh=newCards(5).length;
+  const due=dueCards().length,fresh=newCards(newPace()).length;
   view.innerHTML=`<div class="stack">
-  <div class="panel stack"><div class="row" style="gap:16px">${ring(secToday(),S.goal||15,84)}<div class="stack"><h2>Today's session</h2><p class="mu sm">${goalLine()}</p></div></div>
-   <div class="grid2"><div><div class="big">${Math.min(due,10)}</div><p class="mu sm">to recall</p></div><div><div class="big">${fresh}</div><p class="mu sm">new phrases</p></div></div>
+  <div class="panel stack"><div class="row" style="gap:16px">${ring(secToday(),S.goal||15,84)}<div class="stack"><h2>Today's session</h2><p class="mu sm">${goalLine()}</p>${weekDots()}</div></div>
+   <div class="grid2"><div><div class="big">${Math.min(due,10)}</div><p class="mu sm">to review</p></div><div><div class="big">${fresh}</div><p class="mu sm">new phrases</p></div></div>
    <button class="btn" data-act="start">${due+fresh?"Start":"Practise a scene"}</button>
   </div>
   <div class="panel stack"><h3>How a session runs</h3>
@@ -428,7 +382,7 @@ function vToday(){
 function itemHtml(c){const s=seen(c.id);const open=openId===c.id;
   return `<div class="item"><button type="button" class="itemh" data-act="open" data-id="${c.id}"><div class="row sp"><span class="fr">${esc(c.fr)}</span><span class="tag ${c.use==="s"?"say":"know"}">${c.use==="s"?"Say it":"Understand"}</span></div><p class="mu sm">${esc(c.en)}</p></button>${open?`<div class="det stack">
    ${c.full?`<p class="sm"><span class="mu">Textbook:</span> ${esc(c.full)}</p>`:""}${c.note?`<p class="sm">${esc(c.note)}</p>`:""}
-   <p class="sm mu">${CATS[c.cat]}${s?` · box ${s.b}/6`:" · not started"}</p>
+   <p class="sm mu">${CATS[c.cat]}${s?` · box ${s.b}/6`:" · not started"}${s&&s.leech?" · tricky, comes back more often":""}</p>
    <div class="row wrap"><button type="button" class="btn sm2" data-act="hear" data-id="${c.id}">Hear it</button><button type="button" class="btn sec sm2" data-act="hearslow" data-id="${c.id}">Slow</button><button type="button" class="btn sec sm2" data-act="vrec" data-id="${c.id}">${vrecId===c.id?"Stop":(hasClip[c.id]?"Re-record":"Record a real voice")}</button>${hasClip[c.id]?`<button type="button" class="btn sec sm2" data-act="vdel" data-id="${c.id}">Remove</button>`:""}</div>${hasClip[c.id]?`<p class="sm ok">Your recorded voice plays everywhere for this phrase.</p>`:`<p class="sm mu">Ask a French friend to say it, or record a clip you find. It replaces the phone voice.</p>`}</div>`:""}</div>`}
 function vLib(){
   const cats=["all"].concat(ORDER,S.custom.length?["mine"]:[]);
@@ -447,15 +401,18 @@ function vScenes(){view.innerHTML=`<div class="stack"><p class="mu">Short chats.
 let R=null;
 function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function buildSession(){
-  const steps=[];const due=dueCards().slice(0,10);due.forEach(c=>steps.push({t:"recall",id:c.id}));
-  const nw=newCards(5);nw.forEach(c=>{steps.push({t:"shadow",id:c.id,reps:0});steps.push({t:"recall",id:c.id,fresh:true})});
-  const pool=shuffle(all().filter(c=>seen(c.id)||nw.includes(c))).slice(0,4);pool.forEach(c=>steps.push({t:"decode",id:c.id}));
+  const steps=[],dueAll=dueCards(),say=dueAll.filter(c=>c.use!=="k"),know=dueAll.filter(c=>c.use==="k").slice(0,6);
+  say.slice(0,10).forEach((c,i)=>{const cd=S.cards[c.id];if(cd&&cd.leech&&i<2)steps.push({t:"shadow",id:c.id,reps:0,rt:true});steps.push({t:"recall",id:c.id})});
+  const nw=newCards(newPace());nw.forEach(c=>addNew(steps,c));
+  const forced=know.concat(nw.filter(c=>c.use==="k")),fs=new Set(forced);
+  const rest=all().filter(c=>(seen(c.id)||nw.includes(c))&&!fs.has(c)).map(c=>{const cd=S.cards[c.id];return[(cd?cd.b:0)+Math.random()*3-(cd&&cd.leech?5:0),c]}).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
+  shuffle(forced.concat(rest).slice(0,Math.max(4,forced.length))).forEach(c=>steps.push({t:"decode",id:c.id}));
   steps.push({t:"scene",sid:todayScene().id,ti:0,log:[]});return steps}
-function buildExtra(){const steps=[];const sn=all().filter(c=>seen(c.id)).sort((a,b)=>S.cards[a.id].due-S.cards[b.id].due);
-  sn.slice(0,8).forEach(c=>steps.push({t:"recall",id:c.id,x:true}));
-  const nw=newCards(3);nw.forEach(c=>{steps.push({t:"shadow",id:c.id,reps:0});steps.push({t:"recall",id:c.id,fresh:true})});
+function buildExtra(){const steps=[],sn=all().filter(c=>seen(c.id)).sort((a,b)=>S.cards[a.id].due-S.cards[b.id].due);
+  sn.filter(c=>c.use!=="k").slice(0,8).forEach(c=>steps.push({t:"recall",id:c.id,x:true}));
+  const nw=newCards(3);nw.forEach(c=>addNew(steps,c));
   shuffle(sn.concat(nw)).slice(0,3).forEach(c=>steps.push({t:"decode",id:c.id}));
-  const sc=SCENES[(SCENES.indexOf(todayScene())+1+(R&&R.n||0))%SCENES.length];steps.push({t:"scene",sid:sc.id,ti:0,log:[]});return steps}
+  const sc=SCENES[(SCENES.indexOf(todayScene())+1)%SCENES.length];steps.push({t:"scene",sid:sc.id,ti:0,log:[]});return steps}
 document.addEventListener("visibilitychange",()=>{if(document.hidden){stopMic();save()}});
 window.addEventListener("pagehide",()=>{stopMic();save()});
 function openRunner(steps,title){R={steps,i:0,title,fin:false};runner.hidden=false;history.pushState({r:1},"");runner.scrollTop=0;renderRunner()}
@@ -468,35 +425,36 @@ function renderRunner(){
   const s=R.steps[R.i];const c=s.id?byId(s.id):null;
   if(s.t==="shadow")return rShadow(s,c);if(s.t==="recall")return rRecall(s,c);if(s.t==="decode")return rDecode(s,c);if(s.t==="scene")return rScene(s)}
 function rShadow(s,c){
-  intro(c.id);
+  intro(c.id);const k=c.use==="k";
   runner.innerHTML=`<div class="rwrap">${head()}
-  <div class="panel stack"><span class="tag ${c.use==="s"?"say":"know"}">New · ${CATS[c.cat]}</span>
+  <div class="panel stack"><span class="tag ${k?"know":"say"}">${s.rt?"Tricky one · ":"New · "}${k?"Understand only":CATS[c.cat]}</span>
    <div class="big fr">${esc(c.fr)}</div><p class="mu">${esc(c.en)}</p>
    ${c.full?`<p class="sm"><span class="mu">Textbook:</span> ${esc(c.full)}</p>`:""}${c.note?`<p class="sm">${esc(c.note)}</p>`:""}</div>
-  <p class="mu sm">Play it, then say it over the audio. Three times, copy the rhythm, not just the words.</p>
+  <p class="mu sm">${k?"Listen only. You will not say this one, you just need to catch it when a friend does. It comes back as a listening question.":s.rt?"You keep missing this one. Hear it again and say it three times, then try recalling it.":"Play it, then say it over the audio. Three times, copy the rhythm, not just the words."}</p>
   <div class="grid2"><button class="btn" data-act="play">Hear it</button><button class="btn sec" data-act="playslow">Slow</button></div>
-  <button class="btn sec" data-act="rep">I said it · ${s.reps}/3</button>
-  <div class="grid2"><button class="btn sec" data-act="recstart">${mr&&mr.state==="recording"?"Stop":"Record me"}</button><button class="btn sec" data-act="playmine" ${myUrl?"":"disabled"}>Play mine</button></div>
-  <button class="btn" data-act="skip" ${s.reps>=3?"":"style='opacity:.55'"}>${s.reps>=3?"Continue":"Skip"}</button></div>`;
+  ${k?"":`<button class="btn sec" data-act="rep">I said it · ${s.reps}/3</button>
+  <div class="grid2"><button class="btn sec" data-act="recstart">${mr&&mr.state==="recording"?"Stop":"Record me"}</button><button class="btn sec" data-act="playmine" ${myUrl?"":"disabled"}>Play mine</button></div>`}
+  <button class="btn" data-act="skip" ${k||s.reps>=3?"":"style='opacity:.55'"}>${k||s.reps>=3?"Continue":"Skip"}</button></div>`;
   if(!s.auto){s.auto=1;setTimeout(()=>R&&R.steps[R.i]===s&&playCard(c),250)}}
 function rRecall(s,c){
-  const rev=s.phase==="rev";
+  if(!s.t0)s.t0=Date.now();const rev=s.phase==="rev",sq=sugQ(s);
   runner.innerHTML=`<div class="rwrap">${head()}
   <div class="panel stack"><span class="tag">${s.fresh?"Check · ":""}Say it in French</span><div class="big">${esc(c.en)}</div>
   ${rev?`<hr style="border:0;border-top:1px solid var(--line);width:100%"><div class="big fr">${esc(c.fr)}</div>${c.full?`<p class="sm"><span class="mu">Textbook:</span> ${esc(c.full)}</p>`:""}${c.note?`<p class="sm">${esc(c.note)}</p>`:""}
    ${s.heard?`<p class="sm">I heard: “${esc(s.heard)}” · match ~${Math.round(100*s.score)}%</p>`:""}${s.msg?`<p class="sm mu">${esc(s.msg)}</p>`:""}`:`${s.msg?`<p class="sm mu">${esc(s.msg)}</p>`:""}`}</div>
   ${rev?`<button class="btn sec" data-act="play">Hear it</button>
-   <p class="sm mu">How did that go?</p>
-   <div class="grid4"><button class="rate" data-act="rate" data-q="0">Missed</button><button class="rate" data-act="rate" data-q="1">Hard</button><button class="rate${s.score>=.7?" sug":""}" data-act="rate" data-q="2">Good${s.score>=.7?"<br><span class='sm'>suggested</span>":""}</button><button class="rate" data-act="rate" data-q="3">Easy</button></div>`
+   <p class="sm mu">How did that go?${sq!=null?" Suggested from what I heard and how fast you answered.":""}</p>
+   <div class="grid4">${["Missed","Hard","Good","Easy"].map((l,q)=>`<button class="rate${sq===q?" sug":""}" data-act="rate" data-q="${q}">${l}${sq===q?"<br><span class='sm'>suggested</span>":""}</button>`).join("")}</div>`
   :`<button class="mic${s.on?" on":""}" data-act="mic">${s.on?"Listening… speak now":"Tap and say it"}</button><button class="btn sec" data-act="reveal">Show answer</button>`}</div>`}
 function rDecode(s,c){
-  if(!s.opts){const others=shuffle(all().filter(x=>x.id!==c.id&&x.en!==c.en)).slice(0,2).map(x=>x.en);s.opts=shuffle([c.en].concat(others))}
+  const cd=S.cards[c.id],fast=cd&&cd.b>=4;
+  if(!s.opts)s.opts=shuffle([c.en].concat(confusers(c)));
   runner.innerHTML=`<div class="rwrap">${head()}
-  <div class="panel stack"><span class="tag">Decode</span><p>Listen at normal speed. What does it mean?</p><button class="btn" data-act="play">Play</button>
+  <div class="panel stack"><span class="tag">Decode</span><p>${fast?"Fast speech this time. What does it mean?":"Listen at normal speed. What does it mean?"}</p><div class="grid2"><button class="btn" data-act="play">Play</button><button class="btn sec" data-act="${fast?"playslow":"playfast"}">${fast?"Slower":"Faster"}</button></div>
   ${s.pick!=null?`<div class="big fr">${esc(c.fr)}</div>${c.full?`<p class="sm"><span class="mu">Textbook:</span> ${esc(c.full)}</p>`:""}`:""}</div>
   <div class="stack">${s.opts.map((o,i)=>`<button class="item${s.pick!=null&&o===c.en?" ok":""}" ${s.pick!=null?"":`data-act="pick" data-i="${i}"`}>${esc(o)}${s.pick!=null?(o===c.en?" · correct":(i===s.pick?" · not this one":"")):""}</button>`).join("")}</div>
   ${s.pick!=null?`<button class="btn" data-act="skip">Continue</button>`:""}</div>`;
-  if(!s.auto){s.auto=1;setTimeout(()=>R&&R.steps[R.i]===s&&playCard(c,{rate:1.05}),250)}}
+  if(!s.auto){s.auto=1;setTimeout(()=>R&&R.steps[R.i]===s&&playCard(c,{rate:fast?1.3:1.05}),250)}}
 function rScene(s){
   const sc=SCENES.find(x=>x.id===s.sid);
   if(s.ti>=sc.t.length){runner.innerHTML=`<div class="rwrap">${head()}<div class="panel stack"><h2>${esc(sc.title)}</h2><p class="mu">Scene done.</p>${logHtml(s)}</div><button class="btn" data-act="skip">Continue</button></div>`;return}
@@ -550,21 +508,22 @@ document.addEventListener("click",e=>{
   case"reset":if(confirm("Delete all progress and your own phrases?")){S=fresh();save();render()}break;
   case"play":{if(!s)break;if(s.t==="scene"){playKey(s.sid+"-"+s.ti,sceneTurn(s)[1],{pitch:s.ti%2?1:1.15})}else{const c=curCard();playCard(c,{rate:s.t==="decode"?1.05:undefined})}break}
   case"playslow":playCard(curCard(),{rate:.6});break;
+  case"playfast":playCard(curCard(),{rate:1.3});break;
   case"rep":s.reps=Math.min(3,s.reps+1);mark();renderRunner();break;
   case"recstart":{if(mr&&mr.state==="recording"){stopRecord()}else{startRecord().then(ok=>{if(!ok){alert("Microphone not available.");}else renderRunner()})}break}
   case"playmine":if(myUrl)new Audio(myUrl).play();break;
   case"skip":next();break;
-  case"reveal":s.phase="rev";renderRunner();break;
+  case"reveal":s.phase="rev";if(!s.lat&&s.t0)s.lat=Date.now()-s.t0;renderRunner();break;
   case"mic":{if(s.on){stopListen();s.on=false;renderRunner();break}
     s.on=true;s.msg="";renderRunner();
     const card=s.t==="scene"?{fr:sceneTurn(s)[1],alt:[],full:""}:curCard();
     listen(card,(r,msg)=>{if(!R||R.steps[R.i]!==s)return;s.on=false;
-      if(r){s.heard=r.text;s.score=r.score;s.msg="";S.stats.att++;save();
+      if(r){s.heard=r.text;s.score=r.score;if(s.t0)s.lat=Date.now()-s.t0;s.msg="";S.stats.att++;save();
         if(s.t==="scene"){const key=s.sid+"-"+s.ti,mdl=sceneTurn(s)[1];let bj=null;r.alts.forEach(a=>{const j=judge(key,mdl,a);if(!bj||j.sc>bj.sc){bj=j;bj.text=a}});s.res=bj;s.heard=bj.text;ev("scene",bj.sc);mark()}}
       else s.msg=msg;s.phase=r?"rev":s.phase;renderRunner()});break}
   case"accept":{const key=s.sid+"-"+s.ti;S.extra=S.extra||{};(S.extra[key]=S.extra[key]||[]).push(s.heard);save();s.res=judge(key,sceneTurn(s)[1],s.heard);s.res.text=s.heard;s.added=true;renderRunner();break}
-  case"rate":{const q=+t.dataset.q;rate(s.id,q,s.x);if(q===0&&!s.again){R.steps.push({t:"recall",id:s.id,again:true,x:s.x})}next();break}
-  case"pick":{const c=curCard();s.pick=+t.dataset.i;const ok=s.opts[s.pick]===c.en;S.stats.dec++;if(ok)S.stats.decOk++;ev("decode",ok?1:0);intro(c.id);if(!ok){S.cards[c.id].due=Date.now()+10*MIN;S.cards[c.id].b=Math.min(S.cards[c.id].b,1)}mark();save();renderRunner();break}
+  case"rate":{const q=+t.dataset.q;rate(s.id,q,s.x,s.lat);if(q===0&&!s.again){R.steps.push({t:"recall",id:s.id,again:true,x:s.x})}next();break}
+  case"pick":{const c=curCard();s.pick=+t.dataset.i;const ok=s.opts[s.pick]===c.en;S.stats.dec++;if(ok)S.stats.decOk++;ev("decode",ok?1:0);intro(c.id);decodeSched(c,ok);mark();save();renderRunner();break}
   case"show":s.show=!s.show;renderRunner();break;
   case"sceneNext":{const t2=sceneTurn(s);if(t2[0]==="f"){s.log.push(["f",t2[1],t2[2]]);s.show=false}else{s.log.push(["me",t2[1],t2[2]]);s.phase="";s.heard="";s.msg="";s.score=0}s.ti++;s.auto=0;renderRunner();break}
   }});
