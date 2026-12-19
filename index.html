@@ -36,12 +36,13 @@ header.top{display:flex;justify-content:space-between;align-items:center;margin-
 .panel{background:var(--s1);border:1px solid var(--line);border-radius:16px;padding:16px}
 .big{font-family:var(--serif);font-size:30px;line-height:1.2}
 .fr{font-family:var(--serif)}
-button{font:inherit;color:inherit;border:0;cursor:pointer}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+[data-act],[data-tab]{cursor:pointer;touch-action:manipulation}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 20px;border-radius:14px;background:var(--ac);color:#1a0e0a;font-weight:650;width:100%;transition:transform .16s var(--spring)}
 .btn.sec{background:var(--s2);color:var(--tx);border:1px solid var(--line)}
-.btn.sm2{min-height:44px;width:auto;padding:0 16px;font-size:15px}
+.btn.sm2{min-height:44px;width:auto;padding:0 16px;font-size:15px;white-space:nowrap}
 .btn:disabled{opacity:.4}
-.btn:active,.tile:active,.tab:active,.item:active,.chipbtn:active{transform:scale(.96)}
+.btn:active,.tile:active,.tab:active,.itemh:active,.chipbtn:active{transform:scale(.96)}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .rate{min-height:56px;border-radius:12px;background:var(--s2);border:1px solid var(--line);font-size:14px;font-weight:600;transition:transform .16s var(--spring)}
@@ -55,6 +56,7 @@ nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--s1);border-top:
 .tab[aria-current=true]{color:var(--ac);background:var(--s2)}
 .view{animation:slide .28s var(--ease)}
 @keyframes slide{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+.itemh{display:block;width:100%;text-align:left;background:none;padding:0;min-height:28px;transition:transform .16s var(--spring)}
 .item{width:100%;text-align:left;background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:14px;min-height:56px;display:block;transition:transform .16s var(--spring)}
 .item .fr{font-size:19px}
 .det{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);animation:grow .3s var(--ease)}
@@ -375,7 +377,7 @@ function lev(a,b){const m=a.length,n=b.length;const d=Array.from({length:m+1},(_
   for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[m][n]}
 function scoreOf(card,heard){const forms=[card.fr].concat(card.alt||[],card.full?[card.full]:[]);const H=toks(heard);let best=0;
   forms.forEach(f=>{const T=toks(f);if(!T.length)return;let hit=0;T.forEach(t=>{if(H.some(h=>near(t,h)))hit++});best=Math.max(best,hit/T.length)});return best}
-function listen(card,done){
+function listen(card,done0){let fin=false;const done=(a,b)=>{if(fin)return;fin=true;done0(a,b)};
   if(!SR){done(null,"Speech check isn't available in this browser. Rate yourself honestly.");return}
   try{rec=new SR();rec.lang="fr-FR";rec.maxAlternatives=3;rec.interimResults=false;
     let got=false;
@@ -385,6 +387,7 @@ function listen(card,done){
     rec.onend=()=>{if(!got)done(null,"Didn't catch that. Try again or rate yourself.")};
     rec.start();
   }catch(e){done(null,"Couldn't start the microphone.")}}
+function voiceCheck(){const sa=navigator.standalone||matchMedia("(display-mode: standalone)").matches;return "Voice: "+(window.speechSynthesis?(voices.length?voices.length+" French voice(s) found":"no French voice found, install one in your phone settings"):"not supported")+". Speech check: "+(SR?(sa&&/iPhone|iPad/.test(navigator.userAgent)?"may not work in a home screen app on iPhone, use Safari":"available"):"not supported here, rate yourself")+"."}
 function stopListen(){try{rec&&rec.abort()}catch(e){}rec=null}
 let mr=null,mchunks=[],myUrl="";
 async function startRecord(){try{const st=await navigator.mediaDevices.getUserMedia({audio:true});mr=new MediaRecorder(st);mchunks=[];mr.ondataavailable=e=>mchunks.push(e.data);
@@ -417,10 +420,10 @@ function vToday(){
   <p class="mu sm">Slang changes fast. If a friend says something new, add it in Phrases and it joins your reviews.</p>
   </div>`}
 function itemHtml(c){const s=seen(c.id);const open=openId===c.id;
-  return `<button class="item" data-act="open" data-id="${c.id}"><div class="row sp"><span class="fr">${esc(c.fr)}</span><span class="tag ${c.use==="s"?"say":"know"}">${c.use==="s"?"Say it":"Understand"}</span></div><p class="mu sm">${esc(c.en)}</p>${open?`<div class="det stack" data-stop="1">
+  return `<div class="item"><button type="button" class="itemh" data-act="open" data-id="${c.id}"><div class="row sp"><span class="fr">${esc(c.fr)}</span><span class="tag ${c.use==="s"?"say":"know"}">${c.use==="s"?"Say it":"Understand"}</span></div><p class="mu sm">${esc(c.en)}</p></button>${open?`<div class="det stack">
    ${c.full?`<p class="sm"><span class="mu">Textbook:</span> ${esc(c.full)}</p>`:""}${c.note?`<p class="sm">${esc(c.note)}</p>`:""}
    <p class="sm mu">${CATS[c.cat]}${s?` · box ${s.b}/6`:" · not started"}</p>
-   <div class="row"><span class="btn sm2" role="button" data-act="hear" data-id="${c.id}">Hear it</span><span class="btn sec sm2" role="button" data-act="hearslow" data-id="${c.id}">Slow</span><span class="btn sec sm2" role="button" data-act="vrec" data-id="${c.id}">${vrecId===c.id?"Stop":(hasClip[c.id]?"Re-record":"Record a real voice")}</span>${hasClip[c.id]?`<span class="btn sec sm2" role="button" data-act="vdel" data-id="${c.id}">Remove</span>`:""}</div>${hasClip[c.id]?`<p class="sm ok">Your recorded voice plays everywhere for this phrase.</p>`:`<p class="sm mu">Ask a French friend to say it, or record a clip you find. It replaces the phone voice.</p>`}</div>`:""}</button>`}
+   <div class="row wrap"><button type="button" class="btn sm2" data-act="hear" data-id="${c.id}">Hear it</button><button type="button" class="btn sec sm2" data-act="hearslow" data-id="${c.id}">Slow</button><button type="button" class="btn sec sm2" data-act="vrec" data-id="${c.id}">${vrecId===c.id?"Stop":(hasClip[c.id]?"Re-record":"Record a real voice")}</button>${hasClip[c.id]?`<button type="button" class="btn sec sm2" data-act="vdel" data-id="${c.id}">Remove</button>`:""}</div>${hasClip[c.id]?`<p class="sm ok">Your recorded voice plays everywhere for this phrase.</p>`:`<p class="sm mu">Ask a French friend to say it, or record a clip you find. It replaces the phone voice.</p>`}</div>`:""}</div>`}
 function vLib(){
   const cats=["all"].concat(ORDER,S.custom.length?["mine"]:[]);
   view.innerHTML=`<div class="stack">
@@ -449,6 +452,8 @@ function vMe(){
    <label class="sm mu">Speed</label><input type="range" id="rt" min="0.5" max="1.1" step="0.05" value="${S.rate}">
    <label class="sm mu">French voice</label><select id="vs"><option value="">Auto</option>${voices.map(v=>`<option ${v.name===S.voice?"selected":""}>${esc(v.name)}</option>`).join("")}</select>
    <button class="btn sec" data-act="test">Test voice</button>
+   <button class="btn sec" data-act="testmic">Test microphone</button>
+   <p class="mu sm" id="chk">${voiceCheck()}</p>
    <p class="mu sm">The voice is your phone's text-to-speech. It reads written text, so reductions like "chais pas" can sound slightly stiff. Best use: shadow it, then check real speakers on YouTube.</p></div>
   <details><summary>Why it works this way</summary><div class="stack sm">
    <p><b>Phrases, not words.</b> Fluent speakers store ready-made chunks. Chunk use links to speed and fewer pauses in speech.</p>
@@ -556,6 +561,7 @@ document.addEventListener("click",e=>{
     navigator.mediaDevices.getUserMedia({audio:true}).then(st=>{const ch=[];vmr=new MediaRecorder(st);vrecId=id;vmr.ondataavailable=x=>ch.push(x.data);
       vmr.onstop=async()=>{st.getTracks().forEach(x=>x.stop());await putClip(id,new Blob(ch,{type:vmr.mimeType||"audio/webm"}));hasClip[id]=true;vrecId="";list();playKey(id,"")};vmr.start();list()}).catch(()=>alert("Microphone not available."));break}
   case"vdel":{e.stopPropagation();putClip(id,null).then(()=>{hasClip[id]=false;list()});break}
+  case"testmic":{const el=$("#chk");el.textContent="Say something in French...";listen({fr:"bonjour"},(r,msg)=>{el.textContent=r?"Heard: "+r.text:msg})}break;
   case"test":speak("Salut ! Chais pas, du coup, on y va ?");break;
   case"reset":if(confirm("Delete all progress and your own phrases?")){S={cards:{},custom:[],days:{},extra:{},rate:.9,voice:"",stats:{att:0,dec:0,decOk:0}};save();render()}break;
   case"play":{if(!s)break;if(s.t==="scene"){playKey(s.sid+"-"+s.ti,sceneTurn(s)[1],{pitch:s.ti%2?1:1.15})}else{const c=curCard();playCard(c,{rate:s.t==="decode"?1.05:undefined})}break}
