@@ -260,20 +260,22 @@ function loadVoices(){voices=(window.speechSynthesis?speechSynthesis.getVoices()
 if(window.speechSynthesis){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}
 function pickVoice(){if(S.voice){const v=voices.find(v=>v.name===S.voice);if(v)return v}
   return voices.find(v=>/fr[-_]FR/i.test(v.lang)&&/(google|natural|premium|enhanced)/i.test(v.name))||voices.find(v=>/fr[-_]FR/i.test(v.lang))||voices[0]}
-function speak(text,o){o=o||{};if(!window.speechSynthesis)return;speechSynthesis.cancel();
+function speak(text,o){o=o||{};if(!window.speechSynthesis){alert("This browser can't read French aloud.");return}if(speechSynthesis.speaking||speechSynthesis.pending)speechSynthesis.cancel();try{speechSynthesis.resume()}catch(e){}if(!voices.length)loadVoices();
   const u=new SpeechSynthesisUtterance(text);u.lang="fr-FR";const v=pickVoice();if(v)u.voice=v;
   u.rate=o.rate||S.rate;u.pitch=o.pitch||1;if(o.end)u.onend=o.end;speechSynthesis.speak(u)}
 /* real clips: 1) clips recorded in the app (IndexedDB) 2) files audio/<key>.mp3 next to index.html 3) phone voice */
 let _db=null;
 function db(){return _db||(_db=new Promise((ok,no)=>{try{const r=indexedDB.open("pv-clips",1);r.onupgradeneeded=()=>r.result.createObjectStore("c");r.onsuccess=()=>ok(r.result);r.onerror=()=>no()}catch(e){no()}}))}
 async function getClip(k){try{const d=await db();return await new Promise(ok=>{const q=d.transaction("c").objectStore("c").get(k);q.onsuccess=()=>ok(q.result||null);q.onerror=()=>ok(null)})}catch(e){return null}}
-async function putClip(k,b){try{const d=await db();await new Promise(ok=>{const q=d.transaction("c","readwrite").objectStore("c");b?q.put(b,k):q.delete(k);q.transaction.oncomplete=ok})}catch(e){}}
+async function putClip(k,b){try{const d=await db();await new Promise(ok=>{const q=d.transaction("c","readwrite").objectStore("c");b?q.put(b,k):q.delete(k);b?clipKeys.add(k):clipKeys.delete(k);q.transaction.oncomplete=ok})}catch(e){}}
 const fileOk={};let cur=null;
-async function playKey(key,text,o){o=o||{};if(window.speechSynthesis)speechSynthesis.cancel();if(cur){try{cur.pause()}catch(e){}}
-  let src=null;const blob=await getClip(key);if(blob)src=URL.createObjectURL(blob);
-  else{if(!(key in fileOk)){try{const r=await fetch("audio/"+key+".mp3",{method:"HEAD"});fileOk[key]=r.ok}catch(e){fileOk[key]=false}}if(fileOk[key])src="audio/"+key+".mp3"}
-  if(!src){speak(text,o);return}
-  const a=new Audio(src);cur=a;a.playbackRate=o.rate&&o.rate<.8?.75:1;a.play().catch(()=>speak(text,o))}
+let clipKeys=new Set(),filesOn=false;
+async function initClips(){try{const d=await db();await new Promise(ok=>{const q=d.transaction("c").objectStore("c").getAllKeys();q.onsuccess=()=>{clipKeys=new Set(q.result);ok()};q.onerror=()=>ok()})}catch(e){}
+  try{const r=await fetch("audio/c0.mp3",{method:"HEAD"});filesOn=r.ok}catch(e){}}
+function playKey(key,text,o){o=o||{};if(cur){try{cur.pause()}catch(e){}}
+  if(clipKeys.has(key)){getClip(key).then(bl=>{if(!bl){speak(text,o);return}const a=new Audio(URL.createObjectURL(bl));cur=a;a.playbackRate=o.rate&&o.rate<.8?.75:1;a.play().catch(()=>speak(text,o))});return}
+  if(filesOn){const a=new Audio("audio/"+key+".mp3");cur=a;a.playbackRate=o.rate&&o.rate<.8?.75:1;a.onerror=()=>speak(text,o);a.play().catch(()=>speak(text,o));return}
+  speak(text,o)}
 const playCard=(c,o)=>playKey(c.id,c.tts||c.fr,o);
 
 /* ---------- ACCEPTED ANSWERS FOR SCENES ---------- */
@@ -577,7 +579,7 @@ document.addEventListener("click",e=>{
   case"sceneNext":{const t2=sceneTurn(s);if(t2[0]==="f"){s.log.push(["f",t2[1],t2[2]]);s.show=false}else{s.log.push(["me",t2[1],t2[2]]);s.phase="";s.heard="";s.msg="";s.score=0}s.ti++;s.auto=0;renderRunner();break}
   }});
 window.addEventListener("popstate",()=>{if(R)closeRunner(true)});
-render();loadClips();
+render();loadClips();initClips();
 /* ---------- HOME SCREEN ICON + MANIFEST (drawn in the browser, no image files needed) ---------- */
 function iconURL(n){const c=document.createElement("canvas");c.width=c.height=n;const x=c.getContext("2d");x.scale(n/512,n/512);
   x.fillStyle="#111315";x.fillRect(0,0,512,512);x.fillStyle=x.strokeStyle="#f2c14e";x.lineWidth=36;x.lineJoin="round";
