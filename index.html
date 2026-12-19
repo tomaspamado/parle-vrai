@@ -44,6 +44,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulat
 .btn:disabled{opacity:.4}
 svg.chart{width:100%;height:auto;display:block}
 .btn:active,.tile:active,.tab:active,.itemh:active,.chipbtn:active{transform:scale(.96)}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .rate{min-height:56px;border-radius:12px;background:var(--s2);border:1px solid var(--line);font-size:14px;font-weight:600;transition:transform .16s var(--spring)}
@@ -104,7 +105,7 @@ ul.t li{margin:5px 0}
 <div id="runner" hidden></div>
 
 <script src="scenes.js?v=1"></script>
-<script src="extra.js?v=2"></script>
+<script src="extra.js?v=3"></script>
 <script>
 "use strict";
 /* ---------- DATA ---------- */
@@ -285,10 +286,24 @@ let voices=[];
 function loadVoices(){voices=(window.speechSynthesis?speechSynthesis.getVoices():[]).filter(v=>/^fr/i.test(v.lang))}
 if(window.speechSynthesis){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}
 function pickVoice(){if(S.voice){const v=voices.find(v=>v.name===S.voice);if(v)return v}
-  return voices.find(v=>/fr[-_]FR/i.test(v.lang)&&/(google|natural|premium|enhanced)/i.test(v.name))||voices.find(v=>/fr[-_]FR/i.test(v.lang))||voices[0]}
+  const fr=voices.filter(v=>/fr[-_]FR/i.test(v.lang)),ok=fr.filter(v=>!(S.rateBad&&S.rateBad[v.name]));
+  const pool=ok.length?ok:fr;
+  return pool.find(v=>v.localService&&!/google/i.test(v.name))||pool.find(v=>v.localService)||pool.find(v=>!/google/i.test(v.name))||pool[0]||voices[0]}
+const SLOW=.55,FAST=1.45;
+function speakOne(text,o,v){const u=new SpeechSynthesisUtterance(text);u.lang="fr-FR";if(v)u.voice=v;
+  u.rate=o.rate||S.rate;u.pitch=o.pitch||1;if(o.end)u.onend=o.end;if(o.start)u.onstart=o.start;speechSynthesis.speak(u);return u}
 function speak(text,o){o=o||{};if(!window.speechSynthesis){alert("This browser can't read French aloud.");return}if(speechSynthesis.speaking||speechSynthesis.pending)speechSynthesis.cancel();try{speechSynthesis.resume()}catch(e){}if(!voices.length)loadVoices();
-  const u=new SpeechSynthesisUtterance(text);u.lang="fr-FR";const v=pickVoice();if(v)u.voice=v;
-  u.rate=o.rate||S.rate;u.pitch=o.pitch||1;if(o.end)u.onend=o.end;speechSynthesis.speak(u)}
+  const v=pickVoice();
+  /* this voice ignores speed (tested): fake "slow" by saying one word at a time with gaps */
+  if(o.rate&&o.rate<.8&&v&&S.rateBad&&S.rateBad[v.name]){const w=String(text).split(/\s+/).filter(Boolean);w.forEach((x,i)=>speakOne(x,{rate:1,pitch:o.pitch,end:i===w.length-1?o.end:null},v));return}
+  speakOne(text,o,v)}
+/* measure whether each French voice really changes speed; pick one that does */
+function timeSay(v,rate){return new Promise(ok=>{let t0=0,done=false;const fin=x=>{if(done)return;done=true;clearTimeout(to);ok(x)};const to=setTimeout(()=>{try{speechSynthesis.cancel()}catch(e){}fin(null)},9000);
+  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance("Qu'est-ce que tu fais ce soir, on se voit ?");u.lang="fr-FR";u.voice=v;u.rate=rate;u.volume=.15;u.onstart=()=>{t0=Date.now()};u.onend=()=>fin(t0?Date.now()-t0:null);u.onerror=()=>fin(null);speechSynthesis.speak(u)}catch(e){fin(null)}})}
+async function speedTest(report){const fr=voices.filter(v=>/fr[-_]FR/i.test(v.lang)).slice(0,5);S.rateBad=S.rateBad||{};const good=[];
+  for(const v of fr){report&&report("Testing "+v.name+"...");const a=await timeSay(v,SLOW),b=await timeSay(v,FAST);const ok=!!(a&&b&&a/b>=1.5);S.rateBad[v.name]=!ok;if(ok)good.push(v.name)}
+  const pref=good.find(n=>{const v=voices.find(x=>x.name===n);return v&&v.localService})||good[0];
+  if(pref&&!S.voice)S.voice=pref;save();return{tested:fr.length,good}}
 /* real clips: 1) clips recorded in the app (IndexedDB) 2) files audio/<key>.mp3 next to index.html 3) phone voice */
 let _db=null;
 function db(){return _db||(_db=new Promise((ok,no)=>{try{const r=indexedDB.open("pv-clips",1);r.onupgradeneeded=()=>r.result.createObjectStore("c");r.onsuccess=()=>ok(r.result);r.onerror=()=>no()}catch(e){no()}}))}
@@ -299,8 +314,8 @@ let clipKeys=new Set(),filesOn=false;
 async function initClips(){try{const d=await db();await new Promise(ok=>{const q=d.transaction("c").objectStore("c").getAllKeys();q.onsuccess=()=>{clipKeys=new Set(q.result);ok()};q.onerror=()=>ok()})}catch(e){}
   try{const r=await fetch("audio/c0.mp3",{method:"HEAD"});filesOn=r.ok}catch(e){}}
 function playKey(key,text,o){o=o||{};if(cur){try{cur.pause()}catch(e){}}
-  if(clipKeys.has(key)){getClip(key).then(bl=>{if(!bl){speak(text,o);return}const a=new Audio(URL.createObjectURL(bl));cur=a;a.playbackRate=o.rate&&o.rate<.8?.75:o.rate>1.2?1.25:1;a.play().catch(()=>speak(text,o))});return}
-  if(filesOn){const a=new Audio("audio/"+key+".mp3");cur=a;a.playbackRate=o.rate&&o.rate<.8?.75:o.rate>1.2?1.25:1;a.onerror=()=>speak(text,o);a.play().catch(()=>speak(text,o));return}
+  if(clipKeys.has(key)){getClip(key).then(bl=>{if(!bl){speak(text,o);return}const a=new Audio(URL.createObjectURL(bl));cur=a;a.playbackRate=o.rate&&o.rate<.8?.7:o.rate>1.2?1.35:1;a.play().catch(()=>speak(text,o))});return}
+  if(filesOn){const a=new Audio("audio/"+key+".mp3");cur=a;a.playbackRate=o.rate&&o.rate<.8?.7:o.rate>1.2?1.35:1;a.onerror=()=>speak(text,o);a.play().catch(()=>speak(text,o));return}
   speak(text,o)}
 const playCard=(c,o)=>playKey(c.id,c.tts||c.fr,o);
 
@@ -337,15 +352,25 @@ function lev(a,b){const m=a.length,n=b.length;const d=Array.from({length:m+1},(_
   for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[m][n]}
 function scoreOf(card,heard){const forms=[card.fr].concat(card.alt||[],card.full?[card.full]:[]);const H=toks(heard);let best=0;
   forms.forEach(f=>{const T=toks(f);if(!T.length)return;let hit=0;T.forEach(t=>{if(H.some(h=>near(t,h)))hit++});best=Math.max(best,hit/T.length)});return best}
-function listen(card,done0){let fin=false;const done=(a,b)=>{if(fin)return;fin=true;done0(a,b)};
+function listen(card,done0){let fin=false,got=false,last=[],tm=null,hard=null,idle=null,stopped=false;
+  const clr=()=>{clearTimeout(tm);clearTimeout(hard);clearTimeout(idle)};
+  const done=(a,b)=>{if(fin)return;fin=true;clr();done0(a,b)};
+  const miss=()=>done(null,"Didn't catch that. Try again or rate yourself.");
+  const result=()=>{if(!last.length)return miss();let best="",bs=-1;last.forEach(a=>{const s=scoreOf(card,a);if(s>bs){bs=s;best=a}});done({text:best,score:Math.max(0,bs),alts:last})};
+  /* stop listening ourselves once you have stopped talking, instead of waiting for the browser */
+  const stopNow=()=>{if(stopped)return;stopped=true;clr();try{rec&&rec.stop()}catch(e){}setTimeout(result,700)};
   if(!SR){done(null,"Speech check isn't available in this browser. Rate yourself honestly.");return}
-  try{rec=new SR();rec.lang="fr-FR";rec.maxAlternatives=3;rec.interimResults=false;
-    let got=false;
-    rec.onresult=e=>{got=true;const alts=[];for(const r of e.results)for(let i=0;i<r.length;i++)alts.push(r[i].transcript);
-      let best="",bs=-1;alts.forEach(a=>{const s=scoreOf(card,a);if(s>bs){bs=s;best=a}});done({text:best,score:Math.max(0,bs),alts})};
-    rec.onerror=e=>{if(!got)done(null,e.error==="not-allowed"?"Microphone is blocked. Allow it in the browser, or rate yourself.":"Didn't catch that. Try again or rate yourself.")};
-    rec.onend=()=>{if(!got)done(null,"Didn't catch that. Try again or rate yourself.")};
+  try{rec=new SR();rec.lang="fr-FR";rec.maxAlternatives=3;rec.interimResults=true;rec.continuous=false;
+    rec.onresult=e=>{got=true;const alts=[];let joined="";for(const r of e.results){joined+=(joined?" ":"")+r[0].transcript}
+      alts.push(joined);const lr=e.results[e.results.length-1];for(let i=1;i<lr.length;i++)alts.push(lr[i].transcript);last=alts;
+      const fin1=lr.isFinal;if(fin1){stopNow();return}
+      clearTimeout(tm);const sc=scoreOf(card,joined);tm=setTimeout(stopNow,sc>=.85?500:1100)};
+    rec.onspeechend=()=>{clearTimeout(tm);tm=setTimeout(stopNow,got?500:1500)};
+    rec.onerror=e=>{if(last.length){stopNow();return}done(null,e.error==="not-allowed"?"Microphone is blocked. Allow it in the browser, or rate yourself.":(e.error==="no-speech"?"I didn't hear anything. Try again.":"Didn't catch that. Try again or rate yourself."))};
+    rec.onend=()=>{if(!fin){clr();result()}};
     rec.start();
+    idle=setTimeout(()=>{if(!got){stopped=true;try{rec&&rec.abort()}catch(e){}done(null,"I didn't hear anything. Try again.")}},7000);
+    hard=setTimeout(stopNow,12000);
   }catch(e){done(null,"Couldn't start the microphone.")}}
 function voiceCheck(){const sa=navigator.standalone||matchMedia("(display-mode: standalone)").matches;return "Voice: "+(window.speechSynthesis?(voices.length?voices.length+" French voice(s) found":"no French voice found, install one in your phone settings"):"not supported")+". Speech check: "+(SR?(sa&&/iPhone|iPad/.test(navigator.userAgent)?"may not work in a home screen app on iPhone, use Safari":"available"):"not supported here, rate yourself")+"."}
 function stopListen(){try{rec&&rec.abort()}catch(e){}rec=null}
@@ -367,12 +392,16 @@ function render(){chips();document.querySelectorAll(".tab").forEach(t=>t.setAttr
   view.classList.remove("view");void view.offsetWidth;view.classList.add("view");
   ({today:vToday,lib:vLib,scenes:vScenes,stats:vStats,me:vMe})[tab]()}
 function todayScene(){return SCENES[Math.floor(Date.now()/DAY)%SCENES.length]}
+function leftMin(){return Math.ceil(Math.max(0,goalSec()-secToday())/60)}
+function lenRow(){const l=leftMin(),opts=[3,5,10],ex=l>0&&l<=30&&!opts.includes(l)?`<button class="btn sec" data-act="len" data-m="${l}">Fill my goal: ${l} min</button>`:"";
+  return `<div class="stack"><p class="mu sm">Short on time? Pick a length.</p><div class="grid3">${opts.map(m=>`<button class="btn sec" data-act="len" data-m="${m}">${m} min</button>`).join("")}</div>${ex}</div>`}
 function vToday(){
   const due=dueCards().length,fresh=newCards(newPace()).length;
   view.innerHTML=`<div class="stack">
   <div class="panel stack"><div class="row" style="gap:16px">${ring(secToday(),S.goal||15,84)}<div class="stack"><h2>Today's session</h2><p class="mu sm">${goalLine()}</p>${weekDots()}</div></div>
    <div class="grid2"><div><div class="big">${Math.min(due,10)}</div><p class="mu sm">to review</p></div><div><div class="big">${fresh}</div><p class="mu sm">new phrases</p></div></div>
    <button class="btn" data-act="start">${due+fresh?"Start":"Practise a scene"}</button>
+   ${lenRow()}
   </div>
   <div class="panel stack"><h3>How a session runs</h3>
    <ul class="t sm mu"><li>Recall: English cue, you say the French first.</li><li>New: hear it, say it over the audio three times.</li><li>Decode: hear fast casual speech, pick the meaning.</li><li>Scene: a short chat where you reply to a friend.</li></ul></div>
@@ -413,6 +442,32 @@ function buildExtra(){const steps=[],sn=all().filter(c=>seen(c.id)).sort((a,b)=>
   const nw=newCards(3);nw.forEach(c=>addNew(steps,c));
   shuffle(sn.concat(nw)).slice(0,3).forEach(c=>steps.push({t:"decode",id:c.id}));
   const sc=SCENES[(SCENES.indexOf(todayScene())+1)%SCENES.length];steps.push({t:"scene",sid:sc.id,ti:0,log:[]});return steps}
+
+/* ---------- SHORT LESSONS: build a session that fits N minutes ---------- */
+function avgSec(kind,def){let t=0,n=0;const days=Object.keys(S.time||{}).sort().slice(-14);days.forEach(d=>{t+=(S.time[d][kind]||0)});(S.ev||[]).forEach(e=>{if(e[1]===kind&&e[0]>Date.now()-14*DAY)n++});return n>=10&&t>0?Math.min(def*2.5,Math.max(def*.5,t/n)):def}
+function stepSec(st){return st.t==="shadow"?(st.reps===0&&st.rt?12:avgSec("shadow",32)):st.t==="recall"?avgSec("recall",16):st.t==="decode"?avgSec("decode",12):95}
+function buildTimed(mins,extra){
+  const B=mins*60,dueAll=dueCards(),say=dueAll.filter(c=>c.use!=="k"),know=dueAll.filter(c=>c.use==="k");
+  const rev=say.map((c,i)=>{const cd=S.cards[c.id],g=[];if(cd&&cd.leech&&i<2)g.push({t:"shadow",id:c.id,reps:0,rt:true});g.push({t:"recall",id:c.id});return g});
+  const np=newPace(),nw=newCards(extra?3:(np===0?0:Math.min(10,Math.max(np,Math.ceil(mins*.8))))),newg=nw.map(c=>{const g=[];addNew(g,c);return g});
+  const fs=new Set(know.concat(nw.filter(c=>c.use==="k")));
+  const rest=all().filter(c=>(seen(c.id)||nw.includes(c))&&!fs.has(c)).map(c=>{const cd=S.cards[c.id];return[(cd?cd.b:0)+Math.random()*3-(cd&&cd.leech?5:0),c]}).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
+  const decg=shuffle(Array.from(fs).concat(rest).slice(0,10)).map(c=>[{t:"decode",id:c.id}]);
+  const soft=all().filter(c=>seen(c.id)&&c.use!=="k"&&!say.includes(c)).sort((a,b)=>S.cards[a.id].due-S.cards[b.id].due).map(c=>[{t:"recall",id:c.id,x:true}]);
+  const sc=g=>g.reduce((a,x)=>a+stepSec(x),0);
+  const pick={rev:[],nw:[],dec:[],soft:[]};let used=0;
+  const take=(src,dst,cap)=>{let u=0;while(src.length&&used+sc(src[0])<=B&&u+sc(src[0])<=cap){const g=src.shift();dst.push(g);u+=sc(g);used+=sc(g)}};
+  const sceneCost=B>=480?95:0;
+  const budget=B-sceneCost;
+  const lim=(f)=>Math.round(budget*f);
+  /* first pass: split the time; second pass: spill what is left into anything that still fits */
+  const T=(src,dst,cap)=>{let u=0;while(src.length&&used+sc(src[0])<=budget&&u+sc(src[0])<=cap){const g=src.shift();dst.push(g);u+=sc(g);used+=sc(g)}};
+  T(rev,pick.rev,lim(.45));T(newg,pick.nw,lim(.3));T(decg,pick.dec,lim(.3));
+  T(rev,pick.rev,budget);T(newg,pick.nw,budget);T(decg,pick.dec,budget);T(soft,pick.soft,budget);
+  const steps=[];pick.rev.concat(pick.soft).forEach(g=>g.forEach(x=>steps.push(x)));pick.nw.forEach(g=>g.forEach(x=>steps.push(x)));pick.dec.forEach(g=>g.forEach(x=>steps.push(x)));
+  if(sceneCost){const scn=extra?SCENES[(SCENES.indexOf(todayScene())+1)%SCENES.length]:todayScene();steps.push({t:"scene",sid:scn.id,ti:0,log:[]})}
+  if(!steps.length){const c=all().find(c=>seen(c.id));if(c)steps.push({t:"decode",id:c.id});else{const n=newCards(1)[0];if(n)addNew(steps,n)}}
+  steps.est=Math.round(used/60);return steps}
 document.addEventListener("visibilitychange",()=>{if(document.hidden){stopMic();save()}});
 window.addEventListener("pagehide",()=>{stopMic();save()});
 function openRunner(steps,title){R={steps,i:0,title,fin:false};runner.hidden=false;history.pushState({r:1},"");runner.scrollTop=0;renderRunner()}
@@ -421,7 +476,7 @@ function next(){stopMic();const s=R.steps[R.i];if(s.t==="shadow")ev("shadow",s.r
 function head(){const pct=R.fin?100:Math.round(100*R.i/R.steps.length);return `<div class="row sp"><button class="x" data-act="close" aria-label="Close">×</button><div style="flex:1"><div class="bar"><i style="width:${pct}%"></i></div></div><span class="mu sm">${R.fin?R.steps.length:R.i+1}/${R.steps.length}</span></div>`}
 function renderRunner(){
   if(!R)return;
-  if(R.fin){stopMic();const g=S.goal||15,left=goalSec()-secToday();runner.innerHTML=`<div class="rwrap">${head()}<div class="panel stack" style="margin-top:20px"><h2>Done</h2><p>${fmtMin(R.sec||0)} this session. ${fmtMin(secToday())} of ${g} min today.</p>${left>0?`<p class="mu sm">About ${Math.max(1,Math.ceil(left/60))} min to reach today's goal.</p><button class="btn" data-act="more">Keep going</button>`:`<p class="ok">Daily goal reached. ${streak()} day streak.</p>`}<p class="mu sm">Phrases you missed come back sooner. Microphone is off.</p><button class="btn${left>0?" sec":""}" data-act="close">Finish</button></div></div>`;return}
+  if(R.fin){stopMic();const g=S.goal||15,left=goalSec()-secToday();runner.innerHTML=`<div class="rwrap">${head()}<div class="panel stack" style="margin-top:20px"><h2>Done</h2><p>${fmtMin(R.sec||0)} this session. ${fmtMin(secToday())} of ${g} min today.</p>${left>0?`<p class="mu sm">About ${Math.max(1,Math.ceil(left/60))} min to reach today's goal.</p><p class="mu sm">Keep going for:</p><div class="grid3">${[3,5,10].map(m=>`<button class="btn sec" data-act="more" data-m="${m}">${m} min</button>`).join("")}</div>${left>0&&left<1800&&![180,300,600].includes(Math.ceil(left/60)*60)?`<button class="btn" data-act="more" data-m="${Math.ceil(left/60)}">Fill my goal: ${Math.ceil(left/60)} min</button>`:""}`:`<p class="ok">Daily goal reached. ${streak()} day streak.</p>`}<p class="mu sm">Phrases you missed come back sooner. Microphone is off.</p><button class="btn${left>0?" sec":""}" data-act="close">Finish</button></div></div>`;return}
   const s=R.steps[R.i];const c=s.id?byId(s.id):null;
   if(s.t==="shadow")return rShadow(s,c);if(s.t==="recall")return rRecall(s,c);if(s.t==="decode")return rDecode(s,c);if(s.t==="scene")return rScene(s)}
 function rShadow(s,c){
@@ -454,7 +509,7 @@ function rDecode(s,c){
   ${s.pick!=null?`<div class="big fr">${esc(c.fr)}</div>${c.full?`<p class="sm"><span class="mu">Textbook:</span> ${esc(c.full)}</p>`:""}`:""}</div>
   <div class="stack">${s.opts.map((o,i)=>`<button class="item${s.pick!=null&&o===c.en?" ok":""}" ${s.pick!=null?"":`data-act="pick" data-i="${i}"`}>${esc(o)}${s.pick!=null?(o===c.en?" · correct":(i===s.pick?" · not this one":"")):""}</button>`).join("")}</div>
   ${s.pick!=null?`<button class="btn" data-act="skip">Continue</button>`:""}</div>`;
-  if(!s.auto){s.auto=1;setTimeout(()=>R&&R.steps[R.i]===s&&playCard(c,{rate:fast?1.3:1.05}),250)}}
+  if(!s.auto){s.auto=1;setTimeout(()=>R&&R.steps[R.i]===s&&playCard(c,{rate:fast?FAST:1.05}),250)}}
 function rScene(s){
   const sc=SCENES.find(x=>x.id===s.sid);
   if(s.ti>=sc.t.length){runner.innerHTML=`<div class="rwrap">${head()}<div class="panel stack"><h2>${esc(sc.title)}</h2><p class="mu">Scene done.</p>${logHtml(s)}</div><button class="btn" data-act="skip">Continue</button></div>`;return}
@@ -491,13 +546,14 @@ document.addEventListener("click",e=>{
   const a=t.dataset.act,id=t.dataset.id;
   const s=R&&R.steps[R.i];
   switch(a){
-  case"more":{stopMic();R.steps=buildExtra();R.i=0;R.fin=false;R.sec=0;runner.scrollTop=0;renderRunner();break}
+  case"more":{stopMic();R.steps=buildTimed(+t.dataset.m||5,true);R.i=0;R.fin=false;R.sec=0;runner.scrollTop=0;renderRunner();break}
+  case"len":{const m=+t.dataset.m||5;stopMic();R=null;openRunner(buildTimed(m),m+" min");break}
   case"start":{const steps=buildSession();openRunner(steps,"session");break}
   case"scene":{openRunner([{t:"scene",sid:id,ti:0,log:[]}],"scene");break}
   case"close":closeRunner();break;
   case"cat":libCat=id;vLib();break;
   case"open":openId=openId===id?"":id;list();break;
-  case"hear":case"hearslow":{e.stopPropagation();const c=byId(id);playCard(c,{rate:a==="hearslow"?.6:undefined});break}
+  case"hear":case"hearslow":{e.stopPropagation();const c=byId(id);playCard(c,{rate:a==="hearslow"?SLOW:undefined});break}
   case"add":{const f=$("#nf").value.trim(),en=$("#ne").value.trim(),fu=$("#nt").value.trim();if(!f||!en)return;const nid="u"+Date.now();S.custom.push({id:nid,cat:"mine",fr:f,en,full:fu,use:"s",note:""});intro(nid);save();libCat="mine";vLib();break}
   case"vrec":{e.stopPropagation();if(vmr&&vmr.state==="recording"){vmr.stop();break}
     navigator.mediaDevices.getUserMedia({audio:true}).then(st=>{const ch=[];streams.push(st);vmr=new MediaRecorder(st);vrecId=id;vmr.ondataavailable=x=>ch.push(x.data);
@@ -505,10 +561,13 @@ document.addEventListener("click",e=>{
   case"vdel":{e.stopPropagation();putClip(id,null).then(()=>{hasClip[id]=false;list()});break}
   case"testmic":{const el=$("#chk");el.textContent="Say something in French...";listen({fr:"bonjour"},(r,msg)=>{el.textContent=r?"Heard: "+r.text:msg})}break;
   case"test":speak("Salut ! Chais pas, du coup, on y va ?");break;
+  case"testspeed":{const el=$("#chk");if(!window.speechSynthesis||!voices.length){el.textContent="No French voice found.";break}el.textContent="Testing speed, about 20 seconds...";speedTest(m=>{el.textContent=m}).then(r=>{el.textContent=r.good.length?"Speed works with: "+r.good.join(", ")+". Selected "+(S.voice||r.good[0])+".":"None of your "+r.tested+" French voice(s) change speed. Slow will say one word at a time instead.";const vs=$("#vs");if(vs&&S.voice)vs.value=S.voice})}break;
+  case"slowdemo":speak("Salut ! Chais pas, du coup, on y va ?",{rate:SLOW});break;
+  case"fastdemo":speak("Salut ! Chais pas, du coup, on y va ?",{rate:FAST});break;
   case"reset":if(confirm("Delete all progress and your own phrases?")){S=fresh();save();render()}break;
   case"play":{if(!s)break;if(s.t==="scene"){playKey(s.sid+"-"+s.ti,sceneTurn(s)[1],{pitch:s.ti%2?1:1.15})}else{const c=curCard();playCard(c,{rate:s.t==="decode"?1.05:undefined})}break}
-  case"playslow":playCard(curCard(),{rate:.6});break;
-  case"playfast":playCard(curCard(),{rate:1.3});break;
+  case"playslow":playCard(curCard(),{rate:SLOW});break;
+  case"playfast":playCard(curCard(),{rate:FAST});break;
   case"rep":s.reps=Math.min(3,s.reps+1);mark();renderRunner();break;
   case"recstart":{if(mr&&mr.state==="recording"){stopRecord()}else{startRecord().then(ok=>{if(!ok){alert("Microphone not available.");}else renderRunner()})}break}
   case"playmine":if(myUrl)new Audio(myUrl).play();break;
