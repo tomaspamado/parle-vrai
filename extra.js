@@ -8,6 +8,10 @@ function goalLine(){const s=secToday(),g=goalSec();return s>=g?"Goal reached: "+
 function ring(sec,goal,size){const r=size/2-8,c=2*Math.PI*r,p=Math.min(1,sec/(goal*60)),h=size/2;
   return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="${Math.floor(sec/60)} of ${goal} minutes today" style="flex:none"><circle cx="${h}" cy="${h}" r="${r}" fill="none" stroke="var(--s2)" stroke-width="8"/><circle cx="${h}" cy="${h}" r="${r}" fill="none" stroke="${p>=1?"var(--ac2)":"var(--ac)"}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c*(1-p)}" transform="rotate(-90 ${h} ${h})" style="transition:stroke-dashoffset .7s cubic-bezier(.22,.8,.3,1)"/><text x="${h}" y="${h}" text-anchor="middle" dominant-baseline="central" fill="var(--tx)" font-size="${size*.28}" font-weight="650">${Math.floor(sec/60)}</text></svg>`}
 
+/* ---- weekly goal: days per week (Monday to Sunday) on which you reach the daily minutes goal ---- */
+function weekHits(off){const d=new Date(Date.now()-(off||0)*7*DAY),dow=(d.getDay()+6)%7,now=new Date(),nd=(now.getDay()+6)%7,out=[];for(let i=0;i<7;i++){const x=new Date(d.getTime()+(i-dow)*DAY);out.push({k:dkey(x),d:x,hit:((S.time[dkey(x)]||{}).t||0)>=goalSec(),today:!off&&i===dow,fut:!off&&i>nd})}return out}
+function weekDots(){const w=weekHits(),n=w.filter(x=>x.hit).length,g=S.wk||5;return `<div class="row" style="gap:5px;margin-top:6px;flex-wrap:wrap">${w.map(x=>`<span title="${x.k}" style="width:14px;height:14px;border-radius:50%;background:${x.hit?"var(--ac2)":"var(--s2)"};${x.today&&!x.hit?"outline:2px solid var(--ac);outline-offset:1px;":""}display:inline-block"></span>`).join("")}<span class="mu sm" style="margin-left:6px">${n} of ${g} days this week${n>=g?", goal met":""}</span></div>`}
+
 /* ---- time tracker: counts only while a lesson is open, the screen is on and you touched it in the last 90 s ---- */
 let lastAct=Date.now(),tick=0;
 ["pointerdown","keydown","touchstart"].forEach(e=>document.addEventListener(e,()=>{lastAct=Date.now()},{passive:true}));
@@ -15,7 +19,7 @@ setInterval(()=>{if(typeof R==="undefined"||!R||R.fin||document.hidden||Date.now
   const k=dkey(),o=S.time[k]=S.time[k]||{t:0,shadow:0,recall:0,decode:0,scene:0},s=R.steps[R.i];
   o.t++;R.sec=(R.sec||0)+1;if(s&&typeof o[s.t]==="number")o[s.t]++;
   if(++tick%5===0)save()},1000);
-document.addEventListener("click",e=>{const t=e.target.closest('[data-act="goal"]');if(!t)return;S.goal=+t.dataset.id;save();vMe();chips()});
+document.addEventListener("click",e=>{const t=e.target.closest('[data-act="goal"],[data-act="wk"]');if(!t)return;if(t.dataset.act==="goal")S.goal=+t.dataset.id;else S.wk=+t.dataset.id;save();vMe();chips()});
 
 /* ---- data helpers ---- */
 function lastDays(n,off){const a=[];for(let i=n-1;i>=0;i--){const d=new Date(Date.now()-(i+(off||0))*DAY);a.push({k:dkey(d),d})}return a}
@@ -54,12 +58,15 @@ function vStats(){
   const bars=d14.map((d,i)=>({v:mins[i],c:mins[i]>=g?"var(--ac2)":"var(--ac)",l:i===13?"today":WD[d.d.getDay()],hi:i===13,t:dkey(d.d)+": "+(Math.round(mins[i]*10)/10)+" min"}));
   const tw={};KS.forEach(k=>tw[k]=w1.reduce((a,d)=>a+((S.time[d.k]||{})[k]||0),0));const tot7=KS.reduce((a,k)=>a+tw[k],0);
   const rv=d14.map(d=>accOf(E[d.k]||[],"recall",REC)),dv=d14.map(d=>accOf(E[d.k]||[],"decode",DEC));
-  const seen=Object.values(S.cards),own=seen.filter(c=>c.b>=3).length,learn=seen.length-own,tot=all().length;
+  const seen=Object.values(S.cards),own=seen.filter(c=>c.b>=4).length,learn=seen.length-own,tot=all().length;
   const cum=d30.map(d=>seen.filter(c=>c.own&&c.own<=d.k).length),cmax=Math.max(5,...cum);
   const sc=S.ev.filter(e=>e[1]==="scene").slice(-12),scc=v=>v>=85?"var(--ac2)":v>=65?"var(--wn)":v>=45?"var(--ac)":"var(--bad)";
   const allSec=Object.values(S.time).reduce((a,o)=>a+o.t,0),days=Object.keys(S.time).filter(k=>S.time[k].t>=30),best=Math.max(0,...Object.values(S.time).map(o=>o.t));
+  const wb=[7,6,5,4,3,2,1,0].map(o=>{const w=weekHits(o),n=w.filter(x=>x.hit).length;return{v:n,c:n>=(S.wk||5)?"var(--ac2)":"var(--ac)",l:w[0].d.getDate(),hi:o===0,t:"Week of "+w[0].k+": "+n+" days"}});
+  const rtD=d14.map(d=>{const a=(E[d.k]||[]).filter(e=>e[1]==="rt").map(e=>e[2]/1000).sort((x,y)=>x-y);return a.length?a[Math.floor(a.length/2)]:null}),rtMax=Math.max(10,Math.ceil(Math.max(0,...rtD.filter(v=>v!=null))/5)*5),leech=Object.values(S.cards).filter(c=>c.leech).length;
   view.innerHTML=`<div class="stack">
   <div class="panel"><div class="row" style="gap:16px">${ring(secToday(),g,92)}<div class="stack"><h2>Daily goal: ${g} min</h2><p class="mu sm">${goalLine()}</p><p class="sm"><b>${goalStreak()}</b> day goal streak · <b>${hit}</b>/14 days hit</p></div></div></div>
+  <div class="panel stack"><h3>Weekly goal: ${S.wk||5} days</h3>${weekDots()}${barChart(wb,{max:7,ticks:[0,3,7],goal:S.wk||5,label:"Days you hit your daily goal, last 8 weeks"})}<p class="mu sm">Last 8 weeks. A day counts when you reach ${g} min. Weeks run Monday to Sunday.</p></div>
   <div class="panel stack"><h3>This week vs last week</h3>
    ${cmpRow("Practice time",winMin(w1),winMin(w0)||null," min")}
    ${cmpRow("Recall accuracy",winAcc(E,w1,"recall",REC),winAcc(E,w0,"recall",REC),"%")}
@@ -71,12 +78,13 @@ function vStats(){
   <div class="panel stack"><h3>Where your time goes</h3>${tot7?`<div class="row" style="gap:2px;height:14px;border-radius:7px;overflow:hidden;align-items:stretch">${KS.map((k,i)=>tw[k]?`<div style="flex:${tw[k]};background:${COL[i]}" title="${KN[i]}"></div>`:"").join("")}</div>
    ${KS.map((k,i)=>`<div class="row sp sm"><span class="row" style="gap:8px"><i style="width:10px;height:10px;border-radius:3px;background:${COL[i]};display:inline-block"></i>${KN[i]}</span><span class="mu">${fmtMin(tw[k])} · ${Math.round(100*tw[k]/tot7)}%</span></div>`).join("")}<p class="mu sm">Last 7 days. Speaking parts (shadowing, recall, scenes) are what build fluency.</p>`:none("Finish a lesson and your time split shows up here.")}</div>
   <div class="panel stack"><h3>Accuracy over time</h3>${rv.concat(dv).some(v=>v!=null)?lineChart([{n:"Recall",c:"var(--ac)",vals:rv},{n:"Decode",c:"var(--ac2)",vals:dv}],d14,{max:100,ticks:[0,50,100],step:3,unit:"%",label:"Recall and decode accuracy per day, last 14 days"})+`<div class="row sm" style="gap:16px"><span class="row" style="gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:var(--ac);display:inline-block"></i>Recall</span><span class="row" style="gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:var(--ac2);display:inline-block"></i>Decode</span></div><p class="mu sm">Percent right per day. Numbers below are the day of the month.</p>`:none("Do a recall or decode step to start this graph.")}</div>
-  <div class="panel stack"><h3>Phrases you own</h3><div class="row" style="gap:20px"><div><div class="big">${own}</div><p class="mu sm">owned</p></div><div><div class="big">${learn}</div><p class="mu sm">learning</p></div><div><div class="big">${Math.max(0,tot-seen.length)}</div><p class="mu sm">not started</p></div></div>
-   ${cum[cum.length-1]>0?lineChart([{n:"Owned",c:"var(--ac2)",vals:cum}],d30,{max:cmax,ticks:[0,Math.round(cmax/2),cmax],step:5,label:"Phrases owned over the last 30 days"})+`<p class="mu sm">Owned means a phrase has reached box 3 of 6 and comes back after days, not minutes.</p>`:none("A phrase counts as owned once you recall it correctly a few times across days.")}</div>
+  <div class="panel stack"><h3>How fast you answer</h3>${rtD.some(v=>v!=null)?lineChart([{n:"Median seconds",c:"var(--wn)",vals:rtD}],d14,{max:rtMax,ticks:[0,rtMax/2,rtMax],step:3,unit:" s",label:"Median seconds to answer a recall prompt per day"})+`<p class="mu sm">Median seconds from the English cue to your answer. Going down means phrases are becoming automatic.</p>`:none("Answer a few recall prompts and your speed shows up here.")}</div>
+  <div class="panel stack"><h3>Phrases you own</h3><div class="row" style="gap:20px"><div><div class="big">${own}</div><p class="mu sm">owned</p></div><div><div class="big">${learn}</div><p class="mu sm">learning</p></div><div><div class="big">${Math.max(0,tot-seen.length)}</div><p class="mu sm">not started</p></div></div>${leech?`<p class="sm mu">${leech} tricky phrase${leech>1?"s":""} will come back more often until they stick.</p>`:""}
+   ${cum[cum.length-1]>0?lineChart([{n:"Owned",c:"var(--ac2)",vals:cum}],d30,{max:cmax,ticks:[0,Math.round(cmax/2),cmax],step:5,label:"Phrases owned over the last 30 days"})+`<p class="mu sm">Owned means you recalled it after a gap of a week (box 4 of 6). If you forget it again it drops back to learning.</p>`:none("A phrase counts as owned once you still recall it after about a week.")}</div>
   <div class="panel stack"><h3>Scene scores</h3>${sc.length?barChart(sc.map((e,i)=>({v:e[2],c:scc(e[2]),l:i+1,t:"Scene "+(i+1)+": "+e[2]})),{max:100,ticks:[0,50,100],label:"Scores of your last "+sc.length+" scene answers"})+`<p class="mu sm">Your last ${sc.length} scene answers. Teal is native-like, yellow natural, orange stiff, red off target.</p>`:none("Answer a scene out loud to see your scores here.")}</div>
   <div class="panel stack"><h3>Totals</h3><div class="grid2"><div><div class="big">${Math.round(allSec/60)}</div><p class="mu sm">minutes practised</p></div><div><div class="big">${days.length}</div><p class="mu sm">days practised</p></div></div>
    <div class="grid2"><div><div class="big">${Math.round(best/60)}</div><p class="mu sm">best day, min</p></div><div><div class="big">${S.stats.att}</div><p class="mu sm">things you said</p></div></div></div>
-  <div class="panel stack"><h3>By category</h3>${ORDER.map(c=>{const a=all().filter(x=>x.cat===c),l=a.filter(x=>seen_(x.id)&&seen_(x.id).b>=3).length;return `<div><div class="row sp sm"><span>${CATS[c]}</span><span class="mu">${l}/${a.length}</span></div><div class="bar"><i style="width:${a.length?100*l/a.length:0}%"></i></div></div>`}).join("")}</div>
+  <div class="panel stack"><h3>By category</h3>${ORDER.map(c=>{const a=all().filter(x=>x.cat===c),l=a.filter(x=>seen_(x.id)&&seen_(x.id).b>=4).length;return `<div><div class="row sp sm"><span>${CATS[c]}</span><span class="mu">${l}/${a.length}</span></div><div class="bar"><i style="width:${a.length?100*l/a.length:0}%"></i></div></div>`}).join("")}</div>
   </div>`}
 const seen_=id=>S.cards[id];
 
@@ -84,6 +92,7 @@ const seen_=id=>S.cards[id];
 function vMe(){
   view.innerHTML=`<div class="stack">
   <div class="panel stack"><h3>Daily goal</h3><p class="mu sm">How many minutes a day you want to speak. The Stats tab tracks it.</p><div class="row wrap">${GOALS.map(g=>`<button class="chipbtn" aria-pressed="${(S.goal||15)===g}" data-act="goal" data-id="${g}">${g} min</button>`).join("")}</div></div>
+  <div class="panel stack"><h3>Weekly goal</h3><p class="mu sm">On how many days a week you want to reach your daily minutes. A missed day never resets anything.</p><div class="row wrap">${[3,4,5,6,7].map(n=>`<button class="chipbtn" aria-pressed="${(S.wk||5)===n}" data-act="wk" data-id="${n}">${n} days</button>`).join("")}</div></div>
   <div class="panel stack"><h3>Voice</h3>
    <label class="sm mu">Speed</label><input type="range" id="rt" min="0.5" max="1.1" step="0.05" value="${S.rate}">
    <label class="sm mu">French voice</label><select id="vs"><option value="">Auto</option>${voices.map(v=>`<option ${v.name===S.voice?"selected":""}>${esc(v.name)}</option>`).join("")}</select>
