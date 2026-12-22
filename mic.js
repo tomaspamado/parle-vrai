@@ -88,7 +88,7 @@ function pmCapture(card,done0){const pm=PM;let fin=false,got=false,last=[],tm=nu
       clearTimeout(tm);if(allFinal){tm=setTimeout(stopNow,350);return}
       const sc=scoreOf(card,joined);tm=setTimeout(stopNow,sc>=.85?600:1300)}};
   pm.cap=cap;
-  idle=setTimeout(()=>{if(!got)done(null,"I didn't hear anything. Tap the mic and try again.")},8000);
+  idle=setTimeout(()=>{if(!got){if(PM===pm){pm.cap=null;micClose();setTimeout(()=>{if(R&&!R.fin)micOpen()},300)}done(null,"I didn't hear anything. Tap the mic and try again.")}},8000);
   hard=setTimeout(stopNow,15000)}
 function listen(card,done0){
   if(R&&!R.fin&&S.mic!=="tap"&&!pmBad){stopListen();if(!PM)micOpen();if(PM&&PM.on){pmCapture(card,done0);return}}
