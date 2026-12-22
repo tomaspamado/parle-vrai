@@ -352,28 +352,46 @@ function lev(a,b){const m=a.length,n=b.length;const d=Array.from({length:m+1},(_
   for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[m][n]}
 function scoreOf(card,heard){const forms=[card.fr].concat(card.alt||[],card.full?[card.full]:[]);const H=toks(heard);let best=0;
   forms.forEach(f=>{const T=toks(f);if(!T.length)return;let hit=0;T.forEach(t=>{if(H.some(h=>near(t,h)))hit++});best=Math.max(best,hit/T.length)});return best}
-function listen(card,done0){let fin=false,got=false,last=[],tm=null,hard=null,idle=null,stopped=false;
+let cancelL=null,lastKill=0;
+function listen(card,done0){
+  stopListen();
+  let fin=false,got=false,last=[],tm=null,hard=null,idle=null,stopped=false,started=false,tries=0,me=null;
   const clr=()=>{clearTimeout(tm);clearTimeout(hard);clearTimeout(idle)};
-  const done=(a,b)=>{if(fin)return;fin=true;clr();done0(a,b)};
-  const miss=()=>done(null,"Didn't catch that. Try again or rate yourself.");
+  const detach=r=>{if(!r)return;r.onresult=r.onerror=r.onend=r.onspeechend=r.onaudiostart=r.onstart=null};
+  cancelL=()=>{fin=true;clr();detach(me)};
+  const done=(a,b)=>{if(fin)return;fin=true;clr();const r=me;detach(r);if(rec===r)rec=null;try{r&&r.abort()}catch(e){}cancelL=null;done0(a,b)};
+  const miss=m=>done(null,"Didn't catch that"+(m?" ("+m+")":"")+". Tap the mic again, or rate yourself.");
   const result=()=>{if(!last.length)return miss();let best="",bs=-1;last.forEach(a=>{const s=scoreOf(card,a);if(s>bs){bs=s;best=a}});done({text:best,score:Math.max(0,bs),alts:last})};
   /* stop listening ourselves once you have stopped talking, instead of waiting for the browser */
-  const stopNow=()=>{if(stopped)return;stopped=true;clr();try{rec&&rec.stop()}catch(e){}setTimeout(result,700)};
+  const stopNow=()=>{if(stopped||fin)return;stopped=true;clr();try{me&&me.stop()}catch(e){}setTimeout(result,700)};
+  /* the phone sometimes refuses a second recognition right after the first: start a fresh one once or twice */
+  const retry=why=>{if(fin)return false;if(tries>=2||got)return false;tries++;detach(me);try{me&&me.abort()}catch(e){}me=null;rec=null;setTimeout(()=>{if(!fin)begin()},400);return true};
+  const begin=()=>{
+    if(fin)return;started=false;stopped=false;
+    try{me=new SR();rec=me;me.lang="fr-FR";me.maxAlternatives=3;me.interimResults=true;me.continuous=false;
+      const mine=me;
+      me.onaudiostart=()=>{if(me===mine)started=true};
+      me.onresult=e=>{if(me!==mine)return;got=true;started=true;const alts=[];let joined="";for(const r of e.results){joined+=(joined?" ":"")+r[0].transcript}
+        alts.push(joined);const lr=e.results[e.results.length-1];for(let i=1;i<lr.length;i++)alts.push(lr[i].transcript);last=alts;
+        if(lr.isFinal){stopNow();return}
+        clearTimeout(tm);const sc=scoreOf(card,joined);tm=setTimeout(stopNow,sc>=.85?500:1100)};
+      me.onspeechend=()=>{if(me!==mine)return;clearTimeout(tm);tm=setTimeout(stopNow,got?500:1500)};
+      me.onerror=e=>{if(me!==mine)return;const er=e.error||"";if(last.length){stopNow();return}
+        if(er==="not-allowed"||er==="service-not-allowed"){done(null,"Microphone is blocked. Allow it in the browser settings, or rate yourself.");return}
+        if(er==="no-speech"){done(null,"I didn't hear anything. Tap the mic and try again.");return}
+        if(retry(er))return;miss(er)};
+      me.onend=()=>{if(me!==mine||fin)return;clr();if(last.length)return result();if(!started&&retry("ended"))return;miss("ended")};
+      me.start();
+      clearTimeout(idle);idle=setTimeout(()=>{if(got||fin)return;if(!started){if(retry("silent"))return;done(null,"I didn't hear anything. Tap the mic and try again.");return}
+        idle=setTimeout(()=>{if(got||fin)return;stopped=true;done(null,"I didn't hear anything. Tap the mic and try again.")},5000)},2500);
+      clearTimeout(hard);hard=setTimeout(stopNow,12000);
+    }catch(e){if(!retry("start"))done(null,"Couldn't start the microphone.")}};
   if(!SR){done(null,"Speech check isn't available in this browser. Rate yourself honestly.");return}
-  try{rec=new SR();rec.lang="fr-FR";rec.maxAlternatives=3;rec.interimResults=true;rec.continuous=false;
-    rec.onresult=e=>{got=true;const alts=[];let joined="";for(const r of e.results){joined+=(joined?" ":"")+r[0].transcript}
-      alts.push(joined);const lr=e.results[e.results.length-1];for(let i=1;i<lr.length;i++)alts.push(lr[i].transcript);last=alts;
-      const fin1=lr.isFinal;if(fin1){stopNow();return}
-      clearTimeout(tm);const sc=scoreOf(card,joined);tm=setTimeout(stopNow,sc>=.85?500:1100)};
-    rec.onspeechend=()=>{clearTimeout(tm);tm=setTimeout(stopNow,got?500:1500)};
-    rec.onerror=e=>{if(last.length){stopNow();return}done(null,e.error==="not-allowed"?"Microphone is blocked. Allow it in the browser, or rate yourself.":(e.error==="no-speech"?"I didn't hear anything. Try again.":"Didn't catch that. Try again or rate yourself."))};
-    rec.onend=()=>{if(!fin){clr();result()}};
-    rec.start();
-    idle=setTimeout(()=>{if(!got){stopped=true;try{rec&&rec.abort()}catch(e){}done(null,"I didn't hear anything. Try again.")}},7000);
-    hard=setTimeout(stopNow,12000);
-  }catch(e){done(null,"Couldn't start the microphone.")}}
+  /* start straight away inside the tap (phones need that); only wait if the last recognizer was shut a moment ago */
+  const wait=Date.now()-lastKill<300;
+  if(wait)setTimeout(begin,300);else begin()}
 function voiceCheck(){const sa=navigator.standalone||matchMedia("(display-mode: standalone)").matches;return "Voice: "+(window.speechSynthesis?(voices.length?voices.length+" French voice(s) found":"no French voice found, install one in your phone settings"):"not supported")+". Speech check: "+(SR?(sa&&/iPhone|iPad/.test(navigator.userAgent)?"may not work in a home screen app on iPhone, use Safari":"available"):"not supported here, rate yourself")+"."}
-function stopListen(){try{rec&&rec.abort()}catch(e){}rec=null}
+function stopListen(){if(cancelL){cancelL();cancelL=null}if(rec){const r=rec;rec=null;r.onresult=r.onerror=r.onend=r.onspeechend=r.onaudiostart=null;try{r.abort()}catch(e){}lastKill=Date.now()}}
 let mr=null,mchunks=[],myUrl="",streams=[];
 function stopMic(){stopListen();stopRecord();try{if(vmr&&vmr.state==='recording')vmr.stop()}catch(e){}streams.forEach(s=>s.getTracks().forEach(t=>t.stop()));streams=[]}
 async function startRecord(){try{const st=await navigator.mediaDevices.getUserMedia({audio:true});streams.push(st);mr=new MediaRecorder(st);mchunks=[];mr.ondataavailable=e=>mchunks.push(e.data);
