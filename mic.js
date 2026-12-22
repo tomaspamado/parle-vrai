@@ -70,8 +70,8 @@ function pmStart(pm){if(PM!==pm||!pm.on)return;let r;try{r=new SR()}catch(e){PM=
   r.onresult=e=>{if(PM!==pm||pm.sess!==my)return;pm.len=e.results.length;if(pm.cap)pm.cap.onResults(e)};
   r.onerror=e=>{if(PM!==pm||pm.sess!==my)return;if(e.error==="not-allowed"||e.error==="service-not-allowed"){const c=pm.cap;pm.cap=null;micClose();pmBad=true;if(c)c.fail("Microphone is blocked. Allow it in the browser settings, or rate yourself.")}};
   r.onend=()=>{if(PM!==pm||pm.sess!==my||!pm.on)return;const life=Date.now()-pm.t0;pm.fail=life<1200?pm.fail+1:0;
-    if(pm.fail>=4){const c=pm.cap;pm.cap=null;micClose();pmBad=true;if(c)c.fail("fallback");return}
-    if(pm.cap)pm.cap.sessionReset();setTimeout(()=>pmStart(pm),life<1200?400:100)};
+    if(pm.fail>=10){const c=pm.cap;pm.cap=null;micClose();pmBad=true;if(c)c.fail("fallback");return}
+    if(pm.cap)pm.cap.sessionReset();setTimeout(()=>pmStart(pm),life<1200?800:100)};
   try{r.start()}catch(e){pm.fail++;setTimeout(()=>pmStart(pm),500)}}
 function pmCapture(card,done0){const pm=PM;let fin=false,got=false,last=[],tm=null,idle=null,hard=null,stopped=false;
   const clr=()=>{clearTimeout(tm);clearTimeout(idle);clearTimeout(hard)};
@@ -88,7 +88,7 @@ function pmCapture(card,done0){const pm=PM;let fin=false,got=false,last=[],tm=nu
       clearTimeout(tm);if(allFinal){tm=setTimeout(stopNow,350);return}
       const sc=scoreOf(card,joined);tm=setTimeout(stopNow,sc>=.85?600:1300)}};
   pm.cap=cap;
-  idle=setTimeout(()=>{if(!got){if(PM===pm){pm.cap=null;micClose();setTimeout(()=>{if(R&&!R.fin)micOpen()},300)}done(null,"I didn't hear anything. Tap the mic and try again.")}},8000);
+  idle=setTimeout(()=>{if(!got){done(null,"I didn't hear anything. Tap the mic and try again.")}},8000);
   hard=setTimeout(stopNow,15000)}
 function listen(card,done0){
   if(R&&!R.fin&&S.mic!=="tap"&&!pmBad){stopListen();if(!PM)micOpen();if(PM&&PM.on){pmCapture(card,done0);return}}
