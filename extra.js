@@ -51,6 +51,8 @@ function delta(a,b,unit,dp){if(a==null)return `<span class="mu">no data</span>`;
 function cmpRow(label,a,b,unit,dp){const f=v=>v==null?"-":(dp?Math.round(v*10)/10:Math.round(v))+(unit||"");return `<div class="row sp"><span>${label}</span><span class="row" style="gap:12px"><b>${f(a)}</b>${delta(a,b,unit,dp)}</span></div>`}
 
 /* ---- STATS TAB ---- */
+function lvCard(){const ks=Object.keys(S.lvl||{}).filter(k=>S.lvl[k].n&&CATS[k]).sort((a,b)=>S.lvl[a].k/S.lvl[a].n-S.lvl[b].k/S.lvl[b].n);if(!ks.length)return "";const lt=S.tests[S.tests.length-1];
+  return `<div class="panel stack"><h3>Level check</h3>${ks.map(k=>{const r=S.lvl[k].k/S.lvl[k].n;return `<div class="stack" style="gap:4px"><div class="row sp sm"><span>${esc(CATS[k])}</span><span class="mu">${Math.round(100*r)}%</span></div><div class="bar"><i style="width:${Math.round(100*r)}%;background:${r>=.85?"var(--ac2)":r>=.6?"var(--wn)":"var(--ac)"}"></i></div></div>`}).join("")}<p class="mu sm">From your check on ${new Date(lt.ts).toLocaleDateString()}. Lessons lean toward the weakest rows. Retake it from Today any time.</p></div>`}
 function vStats(){
   const g=S.goal||15,E=evByDay(),d14=lastDays(14),w1=lastDays(7),w0=lastDays(7,7),d30=lastDays(30),COL=["var(--ac)","var(--ac2)","var(--wn)","#8b9cff"],KS=["shadow","recall","decode","scene"],KN=["Shadowing","Recall","Decode","Scenes"];
   const mins=d14.map(d=>((S.time[d.k]||{}).t||0)/60),maxM=Math.max(g*1.2,...mins),top=Math.max(5,Math.ceil(maxM/5)*5);
@@ -66,6 +68,7 @@ function vStats(){
   const rtD=d14.map(d=>{const a=(E[d.k]||[]).filter(e=>e[1]==="rt").map(e=>e[2]/1000).sort((x,y)=>x-y);return a.length?a[Math.floor(a.length/2)]:null}),rtMax=Math.max(10,Math.ceil(Math.max(0,...rtD.filter(v=>v!=null))/5)*5),leech=Object.values(S.cards).filter(c=>c.leech).length;
   view.innerHTML=`<div class="stack">
   <div class="panel"><div class="row" style="gap:16px">${ring(secToday(),g,92)}<div class="stack"><h2>Daily goal: ${g} min</h2><p class="mu sm">${goalLine()}</p><p class="sm"><b>${goalStreak()}</b> day goal streak · <b>${hit}</b>/14 days hit</p></div></div></div>
+  ${lvCard()}
   <div class="panel stack"><h3>Weekly goal: ${S.wk||5} days</h3>${weekDots()}${barChart(wb,{max:7,ticks:[0,3,7],goal:S.wk||5,label:"Days you hit your daily goal, last 8 weeks"})}<p class="mu sm">Last 8 weeks. A day counts when you reach ${g} min. Weeks run Monday to Sunday.</p></div>
   <div class="panel stack"><h3>This week vs last week</h3>
    ${cmpRow("Practice time",winMin(w1),winMin(w0)||null," min")}
