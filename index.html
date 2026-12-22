@@ -33,6 +33,10 @@ p{margin:0}
 .stack>*+*{margin-top:12px}
 header.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:99px;background:var(--s2);font-size:13px;color:var(--tx)}
+.w{background:none;border:0;border-bottom:1px dotted var(--mu);color:inherit;font:inherit;padding:0;margin:0;cursor:pointer;touch-action:manipulation;border-radius:0}
+.w.on{color:var(--ac);border-bottom-color:var(--ac)}
+.gl{background:var(--s2,#1b1e21);border:1px solid var(--line);border-left:3px solid var(--ac);border-radius:10px;padding:10px 12px;font-size:15px;font-family:var(--sans,inherit)}
+.gh{font-size:13px;color:var(--mu)}
 .panel{background:var(--s1);border:1px solid var(--line);border-radius:16px;padding:16px}
 .big{font-family:var(--serif);font-size:30px;line-height:1.2}
 .fr{font-family:var(--serif)}
@@ -105,6 +109,7 @@ ul.t li{margin:5px 0}
 <div id="runner" hidden></div>
 
 <script src="scenes.js?v=1"></script>
+<script src="gloss.js?v=1"></script>
 <script src="extra.js?v=3"></script>
 <script>
 "use strict";
@@ -497,12 +502,24 @@ function renderRunner(){
   if(R.fin){stopMic();const g=S.goal||15,left=goalSec()-secToday();runner.innerHTML=`<div class="rwrap">${head()}<div class="panel stack" style="margin-top:20px"><h2>Done</h2><p>${fmtMin(R.sec||0)} this session. ${fmtMin(secToday())} of ${g} min today.</p>${left>0?`<p class="mu sm">About ${Math.max(1,Math.ceil(left/60))} min to reach today's goal.</p><p class="mu sm">Keep going for:</p><div class="grid3">${[3,5,10].map(m=>`<button class="btn sec" data-act="more" data-m="${m}">${m} min</button>`).join("")}</div>${left>0&&left<1800&&![180,300,600].includes(Math.ceil(left/60)*60)?`<button class="btn" data-act="more" data-m="${Math.ceil(left/60)}">Fill my goal: ${Math.ceil(left/60)} min</button>`:""}`:`<p class="ok">Daily goal reached. ${streak()} day streak.</p>`}<p class="mu sm">Phrases you missed come back sooner. Microphone is off.</p><button class="btn${left>0?" sec":""}" data-act="close">Finish</button></div></div>`;return}
   const s=R.steps[R.i];const c=s.id?byId(s.id):null;
   if(s.t==="shadow")return rShadow(s,c);if(s.t==="recall")return rRecall(s,c);if(s.t==="decode")return rDecode(s,c);if(s.t==="scene")return rScene(s)}
+
+/* tap a word to see what it means */
+const LET="A-Za-zÀ-ÿŒœ",WRE=new RegExp("["+LET+"]+(?:['’]["+LET+"]+)*","g");
+const gk=w=>w.toLowerCase().replace(/[’‘]/g,"'");
+const CONTR={j:"je (I)",t:"tu (you)",c:"ce (it)",l:"le / la (the)",d:"de (of)",n:"ne (not)",qu:"que (that)",m:"me (me)",s:"se / si",y:"y (there)",p:"peut"};
+function frWords(text,s){const t=String(text);let out="",i=0,m;WRE.lastIndex=0;
+  while((m=WRE.exec(t))){out+=esc(t.slice(i,m.index));const k=gk(m[0]);out+=`<button type="button" class="w${s&&s.gw===k?" on":""}" data-act="gw" data-w="${esc(k)}">${esc(m[0])}</button>`;i=m.index+m[0].length}
+  return out+esc(t.slice(i))}
+function glossOf(k){if(GLOSS[k])return GLOSS[k];const q=k.indexOf("'");
+  if(q>0){const a=k.slice(0,q),b=k.slice(q+1);const ga=CONTR[a],gb=GLOSS[b]||GLOSS[a+"'"+b];if(ga||gb)return (ga?a+"' = "+ga+". ":"")+(gb?b+": "+gb:"")}
+  return "No note for this one yet."}
+function glBox(s){return s&&s.gw?`<div class="gl"><b class="fr">${esc(s.gw)}</b> · ${esc(glossOf(s.gw))}</div>`:`<p class="gh">Tap any French word to see what it means.</p>`}
 function rShadow(s,c){
   intro(c.id);const k=c.use==="k";
   runner.innerHTML=`<div class="rwrap">${head()}
   <div class="panel stack"><span class="tag ${k?"know":"say"}">${s.rt?"Tricky one · ":"New · "}${k?"Understand only":CATS[c.cat]}</span>
-   <div class="big fr">${esc(c.fr)}</div><p class="mu">${esc(c.en)}</p>
-   ${c.full?`<p class="sm"><span class="mu">Textbook:</span> ${esc(c.full)}</p>`:""}${c.note?`<p class="sm">${esc(c.note)}</p>`:""}</div>
+   <div class="big fr">${frWords(c.fr,s)}</div><p class="mu">${esc(c.en)}</p>
+   ${c.full?`<p class="sm"><span class="mu">Textbook:</span> ${frWords(c.full,s)}</p>`:""}${glBox(s)}${c.note?`<p class="sm">${esc(c.note)}</p>`:""}</div>
   <p class="mu sm">${k?"Listen only. You will not say this one, you just need to catch it when a friend does. It comes back as a listening question.":s.rt?"You keep missing this one. Hear it again and say it three times, then try recalling it.":"Play it, then say it over the audio. Three times, copy the rhythm, not just the words."}</p>
   <div class="grid2"><button class="btn" data-act="play">Hear it</button><button class="btn sec" data-act="playslow">Slow</button></div>
   ${k?"":`<button class="btn sec" data-act="rep">I said it · ${s.reps}/3</button>
@@ -513,7 +530,7 @@ function rRecall(s,c){
   if(!s.t0)s.t0=Date.now();const rev=s.phase==="rev",sq=sugQ(s);
   runner.innerHTML=`<div class="rwrap">${head()}
   <div class="panel stack"><span class="tag">${s.fresh?"Check · ":""}Say it in French</span><div class="big">${esc(c.en)}</div>
-  ${rev?`<hr style="border:0;border-top:1px solid var(--line);width:100%"><div class="big fr">${esc(c.fr)}</div>${c.full?`<p class="sm"><span class="mu">Textbook:</span> ${esc(c.full)}</p>`:""}${c.note?`<p class="sm">${esc(c.note)}</p>`:""}
+  ${rev?`<hr style="border:0;border-top:1px solid var(--line);width:100%"><div class="big fr">${frWords(c.fr,s)}</div>${c.full?`<p class="sm"><span class="mu">Textbook:</span> ${frWords(c.full,s)}</p>`:""}${glBox(s)}${c.note?`<p class="sm">${esc(c.note)}</p>`:""}
    ${s.heard?`<p class="sm">I heard: “${esc(s.heard)}” · match ~${Math.round(100*s.score)}%</p>`:""}${s.msg?`<p class="sm mu">${esc(s.msg)}</p>`:""}`:`${s.msg?`<p class="sm mu">${esc(s.msg)}</p>`:""}`}</div>
   ${rev?`<button class="btn sec" data-act="play">Hear it</button>
    <p class="sm mu">How did that go?${sq!=null?" Suggested from what I heard and how fast you answered.":""}</p>
@@ -524,7 +541,7 @@ function rDecode(s,c){
   if(!s.opts)s.opts=shuffle([c.en].concat(confusers(c)));
   runner.innerHTML=`<div class="rwrap">${head()}
   <div class="panel stack"><span class="tag">Decode</span><p>${fast?"Fast speech this time. What does it mean?":"Listen at normal speed. What does it mean?"}</p><div class="grid2"><button class="btn" data-act="play">Play</button><button class="btn sec" data-act="${fast?"playslow":"playfast"}">${fast?"Slower":"Faster"}</button></div>
-  ${s.pick!=null?`<div class="big fr">${esc(c.fr)}</div>${c.full?`<p class="sm"><span class="mu">Textbook:</span> ${esc(c.full)}</p>`:""}`:""}</div>
+  ${s.pick!=null?`<div class="big fr">${frWords(c.fr,s)}</div>${c.full?`<p class="sm"><span class="mu">Textbook:</span> ${frWords(c.full,s)}</p>`:""}${glBox(s)}`:""}</div>
   <div class="stack">${s.opts.map((o,i)=>`<button class="item${s.pick!=null&&o===c.en?" ok":""}" ${s.pick!=null?"":`data-act="pick" data-i="${i}"`}>${esc(o)}${s.pick!=null?(o===c.en?" · correct":(i===s.pick?" · not this one":"")):""}</button>`).join("")}</div>
   ${s.pick!=null?`<button class="btn" data-act="skip">Continue</button>`:""}</div>`;
   if(!s.auto){s.auto=1;setTimeout(()=>R&&R.steps[R.i]===s&&playCard(c,{rate:fast?FAST:1.05}),250)}}
@@ -533,7 +550,7 @@ function rScene(s){
   if(s.ti>=sc.t.length){runner.innerHTML=`<div class="rwrap">${head()}<div class="panel stack"><h2>${esc(sc.title)}</h2><p class="mu">Scene done.</p>${logHtml(s)}</div><button class="btn" data-act="skip">Continue</button></div>`;return}
   const t=sc.t[s.ti];const f=t[0]==="f";
   runner.innerHTML=`<div class="rwrap">${head()}<h3>${esc(sc.title)}</h3>${logHtml(s)}
-  ${f?`<div class="panel stack"><span class="tag">Friend</span><p class="mu sm">Listen first.</p>${s.show?`<div class="fr" style="font-size:22px">${esc(t[1])}</div><p class="mu sm">${esc(t[2])}</p>`:""}
+  ${f?`<div class="panel stack"><span class="tag">Friend</span><p class="mu sm">Listen first.</p>${s.show?`<div class="fr" style="font-size:22px">${frWords(t[1],s)}</div><p class="mu sm">${esc(t[2])}</p>${glBox(s)}`:""}
     <div class="grid2"><button class="btn" data-act="play">Play again</button><button class="btn sec" data-act="show">${s.show?"Hide":"Show text"}</button></div></div><button class="btn" data-act="sceneNext">Reply</button>`
   :`<div class="panel stack"><span class="tag say">Your turn</span><div class="big">${esc(t[2])}</div>
     ${s.phase==="rev"?resHtml(s,t):(s.msg?`<p class="sm mu">${esc(s.msg)}</p>`:"")}</div>
@@ -541,7 +558,7 @@ function rScene(s){
    ${s.phase==="rev"?accHtml(s,t):""}
    ${s.phase==="rev"?`<div class="grid2"><button class="btn sec" data-act="play">Hear model</button><button class="btn" data-act="sceneNext">Next</button></div>`:`<button class="mic${s.on?" on":""}" data-act="mic">${s.on?"Listening… speak now":"Tap and say it"}</button><button class="btn sec" data-act="reveal">Show model</button>`}`}</div>`;
   if(f&&!s.auto){s.auto=1;setTimeout(()=>R&&R.steps[R.i]===s&&s.ti<sc.t.length&&playKey(s.sid+"-"+s.ti,t[1],{pitch:1.15}),250)}}
-function resHtml(s,t){const r=s.res;let h=`<div class="fr" style="font-size:22px">${esc(t[1])}</div><p class="sm mu">Most natural model answer</p>`;
+function resHtml(s,t){const r=s.res;let h=`<div class="fr" style="font-size:22px">${frWords(t[1],s)}</div>${glBox(s)}<p class="sm mu">Most natural model answer</p>`;
   if(r){const cls=r.sc>=85?"ok":(r.sc>=45?"":"no");
     h+=`<hr style="border:0;border-top:1px solid var(--line);width:100%"><div class="big ${cls}">${r.sc}<span class="sm mu"> / 100</span></div><p><b>${esc(r.label)}</b></p><p class="sm">I heard: “${esc(s.heard)}”</p>`;
     if(r.tier===3)h+=`<p class="sm">That is what a friend would say.</p>`;
@@ -601,6 +618,7 @@ document.addEventListener("click",e=>{
   case"accept":{const key=s.sid+"-"+s.ti;S.extra=S.extra||{};(S.extra[key]=S.extra[key]||[]).push(s.heard);save();s.res=judge(key,sceneTurn(s)[1],s.heard);s.res.text=s.heard;s.added=true;renderRunner();break}
   case"rate":{const q=+t.dataset.q;rate(s.id,q,s.x,s.lat);if(q===0&&!s.again){R.steps.push({t:"recall",id:s.id,again:true,x:s.x})}next();break}
   case"pick":{const c=curCard();s.pick=+t.dataset.i;const ok=s.opts[s.pick]===c.en;S.stats.dec++;if(ok)S.stats.decOk++;ev("decode",ok?1:0);intro(c.id);decodeSched(c,ok);mark();save();renderRunner();break}
+  case"gw":{if(s){s.gw=s.gw===t.dataset.w?"":t.dataset.w;renderRunner()}break}
   case"show":s.show=!s.show;renderRunner();break;
   case"sceneNext":{const t2=sceneTurn(s);if(t2[0]==="f"){s.log.push(["f",t2[1],t2[2]]);s.show=false}else{s.log.push(["me",t2[1],t2[2]]);s.phase="";s.heard="";s.msg="";s.score=0}s.ti++;s.auto=0;renderRunner();break}
   }});
