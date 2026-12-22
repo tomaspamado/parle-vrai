@@ -36,6 +36,10 @@ header.top{display:flex;justify-content:space-between;align-items:center;margin-
 .w{background:none;border:0;border-bottom:1px dotted var(--mu);color:inherit;font:inherit;padding:0;margin:0;cursor:pointer;touch-action:manipulation;border-radius:0}
 .w.on{color:var(--ac);border-bottom-color:var(--ac)}
 .gl{background:var(--s2,#1b1e21);border:1px solid var(--line);border-left:3px solid var(--ac);border-radius:10px;padding:10px 12px;font-size:15px;font-family:var(--sans,inherit)}
+.dash{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.72);display:flex;align-items:flex-end;justify-content:center}
+.dpanel{background:var(--s1);width:100%;max-width:560px;max-height:92vh;overflow-y:auto;border-radius:20px 20px 0 0;padding:20px 16px calc(24px + env(safe-area-inset-bottom));position:relative;display:flex;flex-direction:column;gap:12px}
+.dt{background:var(--s2);border-radius:12px;padding:10px 6px;text-align:center;display:flex;flex-direction:column;gap:2px}.dt b{font-size:24px}.dt span{font-size:12px;color:var(--mu)}
+.dw{padding:3px 9px;border-radius:999px;font-size:14px;border:1px solid var(--line)}.dw.ok{background:rgba(79,209,181,.18);border-color:var(--ac2)}.dw.form{background:rgba(242,193,78,.2);border-color:var(--wn)}.dw.missing{background:rgba(255,107,107,.18);border-color:var(--bad)}
 .gh{font-size:13px;color:var(--mu)}
 .panel{background:var(--s1);border:1px solid var(--line);border-radius:16px;padding:16px}
 .big{font-family:var(--serif);font-size:30px;line-height:1.2}
@@ -112,6 +116,8 @@ ul.t li{margin:5px 0}
 <script src="gloss.js?v=2"></script>
 <script src="tenses.js?v=1"></script>
 <script src="cards.js?v=1"></script>
+<script src="mic.js?v=2"></script>
+<script src="test.js?v=2"></script>
 <script src="extra.js?v=4"></script>
 <script>
 "use strict";
@@ -182,23 +188,6 @@ function newCards(n,cats){const done=new Set(Object.keys(S.cards));const pool=al
   if(cats){const by={};pool.forEach(c=>(by[c.cat]=by[c.cat]||[]).push(c));const ks=ORDER.filter(k=>by[k]).sort((a,b)=>(catR(a)==null?.5:catR(a))-(catR(b)==null?.5:catR(b))),out=[];while(out.length<n&&ks.some(k=>by[k].length))ks.forEach(k=>{if(out.length<n&&by[k].length)out.push(by[k].shift())});return out}
   return pool.slice(0,n)}
 function weakCats(){const un=new Set(all().filter(c=>!S.cards[c.id]).map(c=>c.cat));return ORDER.filter(k=>catR(k)!=null&&catR(k)<.6&&un.has(k))}
-/* ---------- LEVEL CHECK ---------- */
-function buildTest(per){const st=[];ORDER.forEach(cat=>shuffle(all().filter(c=>c.cat===cat)).slice(0,per).forEach(c=>st.push(c.use==="k"?{t:"decode",id:c.id,test:true}:{t:"recall",id:c.id,test:true})));return shuffle(st)}
-function testApply(c,q){const now=Date.now(),id=c.id,cd=S.cards[id];
-  if(q>=3){const o=cd||(S.cards[id]={b:0,due:now,n:0});o.b=Math.max(3,o.b);o.due=Math.max(o.due,now+3*DAY);o.n=(o.n||0)+1;delete S.pri[id]}
-  else if(q===1){const o=cd||(S.cards[id]={b:0,due:now,n:0});o.b=Math.max(1,Math.min(o.b,2));o.due=Math.min(o.due>now?o.due:now+240*MIN,now+240*MIN);o.n=(o.n||0)+1}
-  else{if(cd)schedule(cd,0,now);else S.pri[id]=1}
-  mark();save()}
-function testSummary(){const res={};R.steps.filter(x=>x.test&&x.q!=null).forEach(x=>{const cat=byId(x.id).cat,r=res[cat]||(res[cat]=[0,0]);r[0]+=x.q>=3?1:x.q===1?.5:0;r[1]++});
-  if(!R.saved){R.saved=1;const now=Date.now();Object.keys(res).forEach(k=>{S.lvl[k]={k:res[k][0],n:res[k][1],ts:now}});S.tests.push({ts:now,res});S.tests=S.tests.slice(-12);save()}
-  return res}
-function testDoneHtml(){const res=testSummary(),rows=Object.keys(res).sort((a,b)=>res[a][0]/res[a][1]-res[b][0]/res[b][1]);const tot=rows.reduce((a,k)=>[a[0]+res[k][0],a[1]+res[k][1]],[0,0]);
-  const weak=rows.filter(k=>res[k][0]/res[k][1]<.6).map(k=>CATS[k]),strong=rows.filter(k=>res[k][0]/res[k][1]>=.85).map(k=>CATS[k]);
-  return `<div class="panel stack" style="margin-top:20px"><h2>Level check done</h2><p>You knew about ${Math.round(100*tot[0]/Math.max(1,tot[1]))}% of what was asked.</p>
-  ${rows.map(k=>{const r=res[k][0]/res[k][1];return `<div class="stack" style="gap:4px"><div class="row sp sm"><span>${esc(CATS[k])}</span><span class="mu">${Math.round(100*r)}%</span></div><div class="bar"><i style="width:${Math.round(100*r)}%;background:${r>=.85?"var(--ac2)":r>=.6?"var(--wn)":"var(--ac)"}"></i></div></div>`}).join("")}
-  <p class="sm">${weak.length?"Your lessons will now start with: "+esc(weak.join(", "))+".":"Nothing is clearly weak, so lessons follow the normal order."}${strong.length?" Skipping ahead on: "+esc(strong.join(", "))+".":""} Phrases you knew are scheduled for review later, and ones you missed are queued to be taught first.</p>
-  <button class="btn" data-act="close">Done</button></div>`}
-function testRate(s,sq){const sg=sq==null?null:(sq>=2?3:sq===1?1:0);return `<p class="sm mu">Be honest, this is a check, not a lesson.${sq!=null?" Suggested from what I heard.":""}</p><div class="grid3">${[["Didn't know",0],["Almost",1],["Knew it",3]].map(([l,q])=>`<button class="rate${sg===q?" sug":""}" data-act="trate" data-q="${q}">${l}</button>`).join("")}</div>`}
 function intro(id){if(!S.cards[id]){S.cards[id]={b:0,due:Date.now(),n:0};save()}}
 function schedule(c,q,now){ // box + due date after a recall (q 0 missed, 1 hard, 2 good, 3 easy)
   const ob=c.b,late=Math.max(0,now-c.due);
@@ -287,63 +276,6 @@ function judge(key,model,heard){
   if(sp){const hits=sp.k.filter(g=>g.some(w=>{const tw=toks(w)[0]||w;return H.some(h=>near(h,tw))})).length,cov=hits/sp.k.length;
     if(cov>=.5)return{sc:30+Math.round(14*cov),tier:0,txt:model,label:"On topic, wording unclear"}}
   return{sc:Math.round(29*top.sm),tier:-1,txt:model,label:"Off target"}}
-
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-let rec=null;
-function norm(s){return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[’‘]/g,"'").replace(/[^a-z0-9' ]/g," ").replace(/'/g," ").split(/\s+/).filter(Boolean)}
-function lev(a,b){const m=a.length,n=b.length;const d=Array.from({length:m+1},(_,i)=>[i]);for(let j=1;j<=n;j++)d[0][j]=j;
-  for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[m][n]}
-function scoreOf(card,heard){const forms=[card.fr].concat(card.alt||[],card.full?[card.full]:[]);const H=toks(heard);let best=0;
-  forms.forEach(f=>{const T=toks(f);if(!T.length)return;let hit=0;T.forEach(t=>{if(H.some(h=>near(t,h)))hit++});best=Math.max(best,hit/T.length)});return best}
-let cancelL=null,SRI=null,srRunning=false,attemptN=0;
-/* one recognizer is kept and reused (some phones only give audio to the first new one); if it goes deaf we swap in a fresh one */
-function makeSRI(){if(SRI){SRI.onresult=SRI.onerror=SRI.onend=SRI.onspeechend=SRI.onaudiostart=SRI.onspeechstart=null;try{SRI.abort()}catch(e){}}
-  const r=new SR();r.lang="fr-FR";r.maxAlternatives=3;r.interimResults=true;r.continuous=false;srRunning=false;
-  try{r.addEventListener("start",()=>{if(SRI===r)srRunning=true});r.addEventListener("end",()=>{if(SRI===r)srRunning=false})}catch(e){}
-  SRI=r;rec=r;return r}
-function listen(card,done0){
-  stopListen();
-  try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}
-  let fin=false,got=false,heard=false,started=false,stopped=false,last=[],tm=null,hard=null,idle=null,tries=0,my=0;
-  const clr=()=>{clearTimeout(tm);clearTimeout(hard);clearTimeout(idle)};
-  const detach=()=>{if(SRI){SRI.onresult=SRI.onerror=SRI.onend=SRI.onspeechend=SRI.onaudiostart=SRI.onspeechstart=null}};
-  cancelL=()=>{fin=true;clr();detach()};
-  const dbg=()=>" ["+(started?"audio on":"audio off")+", "+(heard?"speech heard":"no speech")+", try "+(tries+1)+"]";
-  const done=(a,b)=>{if(fin)return;fin=true;clr();detach();try{SRI&&srRunning&&SRI.stop()}catch(e){}cancelL=null;done0(a,b)};
-  const miss=m=>done(null,"Didn't catch that"+(m?" ("+m+")":"")+dbg()+". Tap the mic again, or rate yourself.");
-  const result=()=>{if(!last.length)return miss();let best="",bs=-1;last.forEach(a=>{const s=scoreOf(card,a);if(s>bs){bs=s;best=a}});done({text:best,score:Math.max(0,bs),alts:last})};
-  const stopNow=()=>{if(stopped||fin)return;stopped=true;clr();try{SRI&&SRI.stop()}catch(e){}setTimeout(result,700)};
-  const retry=why=>{if(fin||got||tries>=2)return false;tries++;clr();detach();try{SRI&&SRI.abort()}catch(e){}setTimeout(()=>{if(!fin)begin(true)},350);return true};
-  function begin(fresh){
-    if(fin)return;const me=++attemptN;my=me;started=false;stopped=false;
-    try{if(!SRI||fresh)makeSRI()}catch(e){done(null,"Couldn't start the microphone.");return}
-    const go=()=>{if(fin||my!==me)return;const r=SRI;
-      r.onaudiostart=()=>{if(my===me)started=true};
-      r.onspeechstart=()=>{if(my===me){heard=true;started=true}};
-      r.onresult=e=>{if(my!==me)return;got=heard=started=true;const alts=[];let joined="";for(const x of e.results){joined+=(joined?" ":"")+x[0].transcript}
-        alts.push(joined);const lr=e.results[e.results.length-1];for(let i=1;i<lr.length;i++)alts.push(lr[i].transcript);last=alts;
-        if(lr.isFinal){stopNow();return}
-        clearTimeout(tm);const sc=scoreOf(card,joined);tm=setTimeout(stopNow,sc>=.85?500:1100)};
-      r.onspeechend=()=>{if(my!==me)return;clearTimeout(tm);tm=setTimeout(stopNow,got?500:1500)};
-      r.onerror=e=>{if(my!==me)return;const er=e.error||"";if(last.length){stopNow();return}
-        if(er==="not-allowed"||er==="service-not-allowed"){done(null,"Microphone is blocked. Allow it in the browser settings, or rate yourself.");return}
-        if(er==="no-speech"){if(!retry("no-speech"))done(null,"I didn't hear anything"+dbg()+". Tap the mic and try again.");return}
-        if(retry(er))return;miss(er)};
-      r.onend=()=>{if(my!==me||fin)return;if(last.length)return result();if(retry("ended"))return;miss("ended")};
-      try{r.start()}catch(e){if(!fresh&&retry("start"))return;done(null,"Couldn't start the microphone.");return}
-      clearTimeout(idle);idle=setTimeout(()=>{if(heard||fin)return;if(!retry("deaf"))done(null,"I didn't hear anything"+dbg()+". Tap the mic and try again.")},started?6000:3000);
-      clearTimeout(hard);hard=setTimeout(stopNow,14000)};
-    /* a recognizer that is still running must finish before the next start */
-    if(srRunning){try{SRI.stop()}catch(e){}const t0=Date.now();(function w(){if(fin||my!==me)return;if(!srRunning||Date.now()-t0>600)go();else setTimeout(w,50)})()}else go()}
-  if(!SR){done(null,"Speech check isn't available in this browser. Rate yourself honestly.");return}
-  begin(false)}
-function voiceCheck(){const sa=navigator.standalone||matchMedia("(display-mode: standalone)").matches;return "Voice: "+(window.speechSynthesis?(voices.length?voices.length+" French voice(s) found":"no French voice found, install one in your phone settings"):"not supported")+". Speech check: "+(SR?(sa&&/iPhone|iPad/.test(navigator.userAgent)?"may not work in a home screen app on iPhone, use Safari":"available"):"not supported here, rate yourself")+"."}
-function stopListen(hard){if(cancelL){cancelL();cancelL=null}if(SRI){const r=SRI;r.onresult=r.onerror=r.onend=r.onspeechend=r.onaudiostart=r.onspeechstart=null;try{hard?r.abort():r.stop()}catch(e){}if(!hard&&srRunning)setTimeout(()=>{if(SRI===r&&srRunning)try{r.abort()}catch(e){}},500)}}
-let mr=null,mchunks=[],myUrl="",streams=[];
-function stopMic(h){stopListen(h);stopRecord();try{if(vmr&&vmr.state==='recording')vmr.stop()}catch(e){}streams.forEach(s=>s.getTracks().forEach(t=>t.stop()));streams=[]}
-async function startRecord(){try{const st=await navigator.mediaDevices.getUserMedia({audio:true});streams.push(st);mr=new MediaRecorder(st);mchunks=[];mr.ondataavailable=e=>mchunks.push(e.data);
-  mr.onstop=()=>{st.getTracks().forEach(t=>t.stop());myUrl=URL.createObjectURL(new Blob(mchunks,{type:mr.mimeType||"audio/webm"}));renderRunner()};mr.start();return true}catch(e){return false}}
-function stopRecord(){try{mr&&mr.state!=="inactive"&&mr.stop()}catch(e){}}
 
 /* ---------- VIEWS ---------- */
 const $=s=>document.querySelector(s);
@@ -452,13 +384,13 @@ function buildTimed(mins,extra,cats){
   steps.est=Math.round(used/60);return steps}
 document.addEventListener("visibilitychange",()=>{if(document.hidden){stopMic(1);save()}});
 window.addEventListener("pagehide",()=>{stopMic(1);save()});
-function openRunner(steps,title){R={steps,i:0,title,fin:false};runner.hidden=false;history.pushState({r:1},"");runner.scrollTop=0;renderRunner()}
+function openRunner(steps,title){R={steps,i:0,title,fin:false};micOpen();runner.hidden=false;history.pushState({r:1},"");runner.scrollTop=0;renderRunner()}
 function closeRunner(pop){stopMic(1);save();if(window.speechSynthesis)speechSynthesis.cancel();const was=R;R=null;runner.hidden=true;myUrl="";if(!pop&&history.state&&history.state.r)history.back();render()}
 function next(){stopMic();const s=R.steps[R.i];if(s.t==="shadow")ev("shadow",s.reps);R.i++;myUrl="";if(R.i>=R.steps.length)R.fin=true;runner.scrollTop=0;renderRunner()}
-function head(){const pct=R.fin?100:Math.round(100*R.i/R.steps.length);return `<div class="row sp"><button class="x" data-act="close" aria-label="Close">×</button><div style="flex:1"><div class="bar"><i style="width:${pct}%"></i></div></div><span class="mu sm">${R.fin?R.steps.length:R.i+1}/${R.steps.length}</span></div>`}
+function head(){const pct=R.fin?100:Math.round(100*R.i/R.steps.length);return `<div class="row sp"><button class="x" data-act="close" aria-label="Close">×</button><div style="flex:1"><div class="bar"><i style="width:${pct}%"></i></div></div><span class="mu sm">${micOn()&&!R.fin?"● mic on · ":""}${R.fin?R.steps.length:R.i+1}/${R.steps.length}</span></div>`}
 function renderRunner(){
   if(!R)return;
-  if(R.fin&&R.title==="test"){stopMic(1);runner.innerHTML=`<div class="rwrap">${head()}${testDoneHtml()}</div>`;return}
+  if(R.fin&&R.title==="test"){stopMic(1);runner.innerHTML=`<div class="rwrap">${head()}${testFinHtml()}</div>`;if(!R.dash){R.dash=1;showDash()}return}
   if(R.fin){stopMic(1);const g=S.goal||15,left=goalSec()-secToday();runner.innerHTML=`<div class="rwrap">${head()}<div class="panel stack" style="margin-top:20px"><h2>Done</h2><p>${fmtMin(R.sec||0)} this session. ${fmtMin(secToday())} of ${g} min today.</p>${left>0?`<p class="mu sm">About ${Math.max(1,Math.ceil(left/60))} min to reach today's goal.</p><p class="mu sm">Keep going for:</p><div class="grid3">${[3,5,10].map(m=>`<button class="btn sec" data-act="more" data-m="${m}">${m} min</button>`).join("")}</div>${left>0&&left<1800&&![180,300,600].includes(Math.ceil(left/60)*60)?`<button class="btn" data-act="more" data-m="${Math.ceil(left/60)}">Fill my goal: ${Math.ceil(left/60)} min</button>`:""}`:`<p class="ok">Daily goal reached. ${streak()} day streak.</p>`}<p class="mu sm">Phrases you missed come back sooner. Microphone is off.</p><button class="btn${left>0?" sec":""}" data-act="close">Finish</button></div></div>`;return}
   const s=R.steps[R.i];const c=s.id?byId(s.id):null;
   if(s.t==="shadow")return rShadow(s,c);if(s.t==="recall")return rRecall(s,c);if(s.t==="decode")return rDecode(s,c);if(s.t==="scene")return rScene(s)}
@@ -491,7 +423,7 @@ function rRecall(s,c){
   runner.innerHTML=`<div class="rwrap">${head()}
   <div class="panel stack"><span class="tag">${s.test?"Level check · ":s.fresh?"Check · ":""}Say it in French${GROUPS.tns.includes(c.cat)||GROUPS.voc.includes(c.cat)?" · "+CATS[c.cat]:""}</span><div class="big">${esc(c.en)}</div>
   ${rev?`<hr style="border:0;border-top:1px solid var(--line);width:100%"><div class="big fr">${frWords(c.fr,s)}</div>${c.full?`<p class="sm"><span class="mu">Textbook:</span> ${frWords(c.full,s)}</p>`:""}${glBox(s)}${c.note?`<p class="sm">${esc(c.note)}</p>`:""}
-   ${s.heard?`<p class="sm">I heard: “${esc(s.heard)}” · match ~${Math.round(100*s.score)}%</p>`:""}${s.msg?`<p class="sm mu">${esc(s.msg)}</p>`:""}`:`${s.msg?`<p class="sm mu">${esc(s.msg)}</p>`:""}`}</div>
+   ${s.heard?`<p class="sm">I heard: “${esc(s.heard)}” · match ~${Math.round(100*s.score)}%</p>${diffHtml(c,s.heard)}`:""}${s.msg?`<p class="sm mu">${esc(s.msg)}</p>`:""}`:`${s.msg?`<p class="sm mu">${esc(s.msg)}</p>`:""}`}</div>
   ${rev?`<button class="btn sec" data-act="play">Hear it</button>
    ${s.test?testRate(s,sq):`<p class="sm mu">How did that go?${sq!=null?" Suggested from what I heard and how fast you answered.":""}</p>
    <div class="grid4">${["Missed","Hard","Good","Easy"].map((l,q)=>`<button class="rate${sq===q?" sug":""}" data-act="rate" data-q="${q}">${l}${sq===q?"<br><span class='sm'>suggested</span>":""}</button>`).join("")}</div>`}`
@@ -541,7 +473,7 @@ document.addEventListener("click",e=>{
   const a=t.dataset.act,id=t.dataset.id;
   const s=R&&R.steps[R.i];
   switch(a){
-  case"more":{stopMic();R.steps=buildTimed(+t.dataset.m||5,true);R.i=0;R.fin=false;R.sec=0;runner.scrollTop=0;renderRunner();break}
+  case"more":{stopMic();micOpen();R.steps=buildTimed(+t.dataset.m||5,true);R.i=0;R.fin=false;R.sec=0;runner.scrollTop=0;renderRunner();break}
   case"focus":{const g=t.dataset.g;stopMic();R=null;const st=buildTimed(5,false,GROUPS[g]);openRunner(st,"topic");break}
   case"len":{const m=+t.dataset.m||5;stopMic();R=null;openRunner(buildTimed(m),m+" min");break}
   case"start":{const steps=buildSession();openRunner(steps,"session");break}
@@ -577,7 +509,7 @@ document.addEventListener("click",e=>{
         if(s.t==="scene"){const key=s.sid+"-"+s.ti,mdl=sceneTurn(s)[1];let bj=null;r.alts.forEach(a=>{const j=judge(key,mdl,a);if(!bj||j.sc>bj.sc){bj=j;bj.text=a}});s.res=bj;s.heard=bj.text;ev("scene",bj.sc);mark()}}
       else s.msg=msg;s.phase=r?"rev":s.phase;renderRunner()});break}
   case"accept":{const key=s.sid+"-"+s.ti;S.extra=S.extra||{};(S.extra[key]=S.extra[key]||[]).push(s.heard);save();s.res=judge(key,sceneTurn(s)[1],s.heard);s.res.text=s.heard;s.added=true;renderRunner();break}
-  case"trate":{const q=+t.dataset.q;s.q=q;testApply(curCard(),q);next();break}
+  case"trate":{const q=+t.dataset.q;s.q=q;testRecord(s,curCard());testApply(curCard(),q);next();break}
   case"lvtest":{stopMic();R=null;openRunner(buildTest(+t.dataset.p||2),"test");break}
   case"rate":{const q=+t.dataset.q;rate(s.id,q,s.x,s.lat);if(q===0&&!s.again){R.steps.push({t:"recall",id:s.id,again:true,x:s.x})}next();break}
   case"pick":{const c=curCard();s.pick=+t.dataset.i;const ok=s.opts[s.pick]===c.en;if(s.test){s.q=ok?3:0;testApply(c,s.q);renderRunner();break}S.stats.dec++;if(ok)S.stats.decOk++;ev("decode",ok?1:0);intro(c.id);decodeSched(c,ok);mark();save();renderRunner();break}
