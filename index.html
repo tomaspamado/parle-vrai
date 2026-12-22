@@ -357,48 +357,52 @@ function lev(a,b){const m=a.length,n=b.length;const d=Array.from({length:m+1},(_
   for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[m][n]}
 function scoreOf(card,heard){const forms=[card.fr].concat(card.alt||[],card.full?[card.full]:[]);const H=toks(heard);let best=0;
   forms.forEach(f=>{const T=toks(f);if(!T.length)return;let hit=0;T.forEach(t=>{if(H.some(h=>near(t,h)))hit++});best=Math.max(best,hit/T.length)});return best}
-let cancelL=null,lastKill=0;
+let cancelL=null,SRI=null,srRunning=false,attemptN=0;
+/* one recognizer is kept and reused (some phones only give audio to the first new one); if it goes deaf we swap in a fresh one */
+function makeSRI(){if(SRI){SRI.onresult=SRI.onerror=SRI.onend=SRI.onspeechend=SRI.onaudiostart=SRI.onspeechstart=null;try{SRI.abort()}catch(e){}}
+  const r=new SR();r.lang="fr-FR";r.maxAlternatives=3;r.interimResults=true;r.continuous=false;srRunning=false;
+  try{r.addEventListener("start",()=>{if(SRI===r)srRunning=true});r.addEventListener("end",()=>{if(SRI===r)srRunning=false})}catch(e){}
+  SRI=r;rec=r;return r}
 function listen(card,done0){
   stopListen();
-  let fin=false,got=false,last=[],tm=null,hard=null,idle=null,stopped=false,started=false,tries=0,me=null;
+  try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}
+  let fin=false,got=false,heard=false,started=false,stopped=false,last=[],tm=null,hard=null,idle=null,tries=0,my=0;
   const clr=()=>{clearTimeout(tm);clearTimeout(hard);clearTimeout(idle)};
-  const detach=r=>{if(!r)return;r.onresult=r.onerror=r.onend=r.onspeechend=r.onaudiostart=r.onstart=null};
-  cancelL=()=>{fin=true;clr();detach(me)};
-  const done=(a,b)=>{if(fin)return;fin=true;clr();const r=me;detach(r);if(rec===r)rec=null;try{r&&r.abort()}catch(e){}cancelL=null;done0(a,b)};
-  const miss=m=>done(null,"Didn't catch that"+(m?" ("+m+")":"")+". Tap the mic again, or rate yourself.");
+  const detach=()=>{if(SRI){SRI.onresult=SRI.onerror=SRI.onend=SRI.onspeechend=SRI.onaudiostart=SRI.onspeechstart=null}};
+  cancelL=()=>{fin=true;clr();detach()};
+  const dbg=()=>" ["+(started?"audio on":"audio off")+", "+(heard?"speech heard":"no speech")+", try "+(tries+1)+"]";
+  const done=(a,b)=>{if(fin)return;fin=true;clr();detach();try{SRI&&srRunning&&SRI.stop()}catch(e){}cancelL=null;done0(a,b)};
+  const miss=m=>done(null,"Didn't catch that"+(m?" ("+m+")":"")+dbg()+". Tap the mic again, or rate yourself.");
   const result=()=>{if(!last.length)return miss();let best="",bs=-1;last.forEach(a=>{const s=scoreOf(card,a);if(s>bs){bs=s;best=a}});done({text:best,score:Math.max(0,bs),alts:last})};
-  /* stop listening ourselves once you have stopped talking, instead of waiting for the browser */
-  const stopNow=()=>{if(stopped||fin)return;stopped=true;clr();try{me&&me.stop()}catch(e){}setTimeout(result,700)};
-  /* the phone sometimes refuses a second recognition right after the first: start a fresh one once or twice */
-  const retry=why=>{if(fin)return false;if(tries>=2||got)return false;tries++;detach(me);try{me&&me.abort()}catch(e){}me=null;rec=null;setTimeout(()=>{if(!fin)begin()},400);return true};
-  const begin=()=>{
-    if(fin)return;started=false;stopped=false;
-    try{me=new SR();rec=me;me.lang="fr-FR";me.maxAlternatives=3;me.interimResults=true;me.continuous=false;
-      const mine=me;
-      me.onaudiostart=()=>{if(me===mine)started=true};
-      me.onresult=e=>{if(me!==mine)return;got=true;started=true;const alts=[];let joined="";for(const r of e.results){joined+=(joined?" ":"")+r[0].transcript}
+  const stopNow=()=>{if(stopped||fin)return;stopped=true;clr();try{SRI&&SRI.stop()}catch(e){}setTimeout(result,700)};
+  const retry=why=>{if(fin||got||tries>=2)return false;tries++;clr();detach();try{SRI&&SRI.abort()}catch(e){}setTimeout(()=>{if(!fin)begin(true)},350);return true};
+  function begin(fresh){
+    if(fin)return;const me=++attemptN;my=me;started=false;stopped=false;
+    try{if(!SRI||fresh)makeSRI()}catch(e){done(null,"Couldn't start the microphone.");return}
+    const go=()=>{if(fin||my!==me)return;const r=SRI;
+      r.onaudiostart=()=>{if(my===me)started=true};
+      r.onspeechstart=()=>{if(my===me){heard=true;started=true}};
+      r.onresult=e=>{if(my!==me)return;got=heard=started=true;const alts=[];let joined="";for(const x of e.results){joined+=(joined?" ":"")+x[0].transcript}
         alts.push(joined);const lr=e.results[e.results.length-1];for(let i=1;i<lr.length;i++)alts.push(lr[i].transcript);last=alts;
         if(lr.isFinal){stopNow();return}
         clearTimeout(tm);const sc=scoreOf(card,joined);tm=setTimeout(stopNow,sc>=.85?500:1100)};
-      me.onspeechend=()=>{if(me!==mine)return;clearTimeout(tm);tm=setTimeout(stopNow,got?500:1500)};
-      me.onerror=e=>{if(me!==mine)return;const er=e.error||"";if(last.length){stopNow();return}
+      r.onspeechend=()=>{if(my!==me)return;clearTimeout(tm);tm=setTimeout(stopNow,got?500:1500)};
+      r.onerror=e=>{if(my!==me)return;const er=e.error||"";if(last.length){stopNow();return}
         if(er==="not-allowed"||er==="service-not-allowed"){done(null,"Microphone is blocked. Allow it in the browser settings, or rate yourself.");return}
-        if(er==="no-speech"){done(null,"I didn't hear anything. Tap the mic and try again.");return}
+        if(er==="no-speech"){if(!retry("no-speech"))done(null,"I didn't hear anything"+dbg()+". Tap the mic and try again.");return}
         if(retry(er))return;miss(er)};
-      me.onend=()=>{if(me!==mine||fin)return;clr();if(last.length)return result();if(!started&&retry("ended"))return;miss("ended")};
-      me.start();
-      clearTimeout(idle);idle=setTimeout(()=>{if(got||fin)return;if(!started){if(retry("silent"))return;done(null,"I didn't hear anything. Tap the mic and try again.");return}
-        idle=setTimeout(()=>{if(got||fin)return;stopped=true;done(null,"I didn't hear anything. Tap the mic and try again.")},5000)},2500);
-      clearTimeout(hard);hard=setTimeout(stopNow,12000);
-    }catch(e){if(!retry("start"))done(null,"Couldn't start the microphone.")}};
+      r.onend=()=>{if(my!==me||fin)return;if(last.length)return result();if(retry("ended"))return;miss("ended")};
+      try{r.start()}catch(e){if(!fresh&&retry("start"))return;done(null,"Couldn't start the microphone.");return}
+      clearTimeout(idle);idle=setTimeout(()=>{if(heard||fin)return;if(!retry("deaf"))done(null,"I didn't hear anything"+dbg()+". Tap the mic and try again.")},started?6000:3000);
+      clearTimeout(hard);hard=setTimeout(stopNow,14000)};
+    /* a recognizer that is still running must finish before the next start */
+    if(srRunning){try{SRI.stop()}catch(e){}const t0=Date.now();(function w(){if(fin||my!==me)return;if(!srRunning||Date.now()-t0>600)go();else setTimeout(w,50)})()}else go()}
   if(!SR){done(null,"Speech check isn't available in this browser. Rate yourself honestly.");return}
-  /* start straight away inside the tap (phones need that); only wait if the last recognizer was shut a moment ago */
-  const wait=Date.now()-lastKill<300;
-  if(wait)setTimeout(begin,300);else begin()}
+  begin(false)}
 function voiceCheck(){const sa=navigator.standalone||matchMedia("(display-mode: standalone)").matches;return "Voice: "+(window.speechSynthesis?(voices.length?voices.length+" French voice(s) found":"no French voice found, install one in your phone settings"):"not supported")+". Speech check: "+(SR?(sa&&/iPhone|iPad/.test(navigator.userAgent)?"may not work in a home screen app on iPhone, use Safari":"available"):"not supported here, rate yourself")+"."}
-function stopListen(){if(cancelL){cancelL();cancelL=null}if(rec){const r=rec;rec=null;r.onresult=r.onerror=r.onend=r.onspeechend=r.onaudiostart=null;try{r.abort()}catch(e){}lastKill=Date.now()}}
+function stopListen(hard){if(cancelL){cancelL();cancelL=null}if(SRI){const r=SRI;r.onresult=r.onerror=r.onend=r.onspeechend=r.onaudiostart=r.onspeechstart=null;try{hard?r.abort():r.stop()}catch(e){}if(!hard&&srRunning)setTimeout(()=>{if(SRI===r&&srRunning)try{r.abort()}catch(e){}},500)}}
 let mr=null,mchunks=[],myUrl="",streams=[];
-function stopMic(){stopListen();stopRecord();try{if(vmr&&vmr.state==='recording')vmr.stop()}catch(e){}streams.forEach(s=>s.getTracks().forEach(t=>t.stop()));streams=[]}
+function stopMic(h){stopListen(h);stopRecord();try{if(vmr&&vmr.state==='recording')vmr.stop()}catch(e){}streams.forEach(s=>s.getTracks().forEach(t=>t.stop()));streams=[]}
 async function startRecord(){try{const st=await navigator.mediaDevices.getUserMedia({audio:true});streams.push(st);mr=new MediaRecorder(st);mchunks=[];mr.ondataavailable=e=>mchunks.push(e.data);
   mr.onstop=()=>{st.getTracks().forEach(t=>t.stop());myUrl=URL.createObjectURL(new Blob(mchunks,{type:mr.mimeType||"audio/webm"}));renderRunner()};mr.start();return true}catch(e){return false}}
 function stopRecord(){try{mr&&mr.state!=="inactive"&&mr.stop()}catch(e){}}
@@ -491,15 +495,15 @@ function buildTimed(mins,extra){
   if(sceneCost){const scn=extra?SCENES[(SCENES.indexOf(todayScene())+1)%SCENES.length]:todayScene();steps.push({t:"scene",sid:scn.id,ti:0,log:[]})}
   if(!steps.length){const c=all().find(c=>seen(c.id));if(c)steps.push({t:"decode",id:c.id});else{const n=newCards(1)[0];if(n)addNew(steps,n)}}
   steps.est=Math.round(used/60);return steps}
-document.addEventListener("visibilitychange",()=>{if(document.hidden){stopMic();save()}});
-window.addEventListener("pagehide",()=>{stopMic();save()});
+document.addEventListener("visibilitychange",()=>{if(document.hidden){stopMic(1);save()}});
+window.addEventListener("pagehide",()=>{stopMic(1);save()});
 function openRunner(steps,title){R={steps,i:0,title,fin:false};runner.hidden=false;history.pushState({r:1},"");runner.scrollTop=0;renderRunner()}
-function closeRunner(pop){stopMic();save();if(window.speechSynthesis)speechSynthesis.cancel();const was=R;R=null;runner.hidden=true;myUrl="";if(!pop&&history.state&&history.state.r)history.back();render()}
+function closeRunner(pop){stopMic(1);save();if(window.speechSynthesis)speechSynthesis.cancel();const was=R;R=null;runner.hidden=true;myUrl="";if(!pop&&history.state&&history.state.r)history.back();render()}
 function next(){stopMic();const s=R.steps[R.i];if(s.t==="shadow")ev("shadow",s.reps);R.i++;myUrl="";if(R.i>=R.steps.length)R.fin=true;runner.scrollTop=0;renderRunner()}
 function head(){const pct=R.fin?100:Math.round(100*R.i/R.steps.length);return `<div class="row sp"><button class="x" data-act="close" aria-label="Close">×</button><div style="flex:1"><div class="bar"><i style="width:${pct}%"></i></div></div><span class="mu sm">${R.fin?R.steps.length:R.i+1}/${R.steps.length}</span></div>`}
 function renderRunner(){
   if(!R)return;
-  if(R.fin){stopMic();const g=S.goal||15,left=goalSec()-secToday();runner.innerHTML=`<div class="rwrap">${head()}<div class="panel stack" style="margin-top:20px"><h2>Done</h2><p>${fmtMin(R.sec||0)} this session. ${fmtMin(secToday())} of ${g} min today.</p>${left>0?`<p class="mu sm">About ${Math.max(1,Math.ceil(left/60))} min to reach today's goal.</p><p class="mu sm">Keep going for:</p><div class="grid3">${[3,5,10].map(m=>`<button class="btn sec" data-act="more" data-m="${m}">${m} min</button>`).join("")}</div>${left>0&&left<1800&&![180,300,600].includes(Math.ceil(left/60)*60)?`<button class="btn" data-act="more" data-m="${Math.ceil(left/60)}">Fill my goal: ${Math.ceil(left/60)} min</button>`:""}`:`<p class="ok">Daily goal reached. ${streak()} day streak.</p>`}<p class="mu sm">Phrases you missed come back sooner. Microphone is off.</p><button class="btn${left>0?" sec":""}" data-act="close">Finish</button></div></div>`;return}
+  if(R.fin){stopMic(1);const g=S.goal||15,left=goalSec()-secToday();runner.innerHTML=`<div class="rwrap">${head()}<div class="panel stack" style="margin-top:20px"><h2>Done</h2><p>${fmtMin(R.sec||0)} this session. ${fmtMin(secToday())} of ${g} min today.</p>${left>0?`<p class="mu sm">About ${Math.max(1,Math.ceil(left/60))} min to reach today's goal.</p><p class="mu sm">Keep going for:</p><div class="grid3">${[3,5,10].map(m=>`<button class="btn sec" data-act="more" data-m="${m}">${m} min</button>`).join("")}</div>${left>0&&left<1800&&![180,300,600].includes(Math.ceil(left/60)*60)?`<button class="btn" data-act="more" data-m="${Math.ceil(left/60)}">Fill my goal: ${Math.ceil(left/60)} min</button>`:""}`:`<p class="ok">Daily goal reached. ${streak()} day streak.</p>`}<p class="mu sm">Phrases you missed come back sooner. Microphone is off.</p><button class="btn${left>0?" sec":""}" data-act="close">Finish</button></div></div>`;return}
   const s=R.steps[R.i];const c=s.id?byId(s.id):null;
   if(s.t==="shadow")return rShadow(s,c);if(s.t==="recall")return rRecall(s,c);if(s.t==="decode")return rDecode(s,c);if(s.t==="scene")return rScene(s)}
 
